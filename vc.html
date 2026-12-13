@@ -2,21 +2,33 @@
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>OurDate - Live VC</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link rel="stylesheet" href="./assets/css/style.css">
+    <link rel="stylesheet" href="./assets/css/style.css?v=3.6">
 </head>
 <body data-page="vc">
     <div id="odMobileHeader"></div>
+
+    <!-- Mobile Full-Screen Top Bar -->
+    <div class="vc-mobile-topbar">
+        <button type="button" class="btn btn-sm rounded-pill px-3 text-white border border-white border-opacity-25"
+                id="vcExitFullscreenBtn" style="background:rgba(15,23,42,0.5);backdrop-filter:blur(8px);">
+            <i class="bi bi-arrows-angle-contract me-1"></i> Perkecil
+        </button>
+        <div class="d-flex align-items-center gap-1">
+            <span class="vc-love-pill" id="vcMyLoveBadgeMobile"><i class="bi bi-heart"></i></span>
+            <span class="vc-love-pill" id="vcPartnerLoveBadgeMobile"><i class="bi bi-heart"></i></span>
+        </div>
+    </div>
 
     <div class="od-shell">
         <aside id="odSidebar"></aside>
 
         <main class="od-main">
             <div class="container-fluid px-0">
-                <header class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
+                <header class="vc-desktop-header d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
                     <div>
                         <div class="d-flex align-items-center gap-2 mb-1">
                             <h1 class="h3 fw-bold mb-0">Live Video Call</h1>
@@ -30,14 +42,17 @@
                         <span class="od-badge-soft"><i class="bi bi-broadcast"></i> <span id="vcPeerStatus">Menyiapkan antrean...</span></span>
                         <span class="vc-love-pill" id="vcMyLoveBadge"><i class="bi bi-heart me-1"></i> Kamu</span>
                         <span class="vc-love-pill" id="vcPartnerLoveBadge"><i class="bi bi-heart me-1"></i> Partner</span>
+                        <button type="button" class="btn btn-sm od-btn-outline d-md-none" id="vcEnterFullscreenBtn">
+                            <i class="bi bi-arrows-fullscreen me-1"></i> Layar Penuh
+                        </button>
                     </div>
                 </header>
 
-                <!-- Split-Screen VC Stage -->
+                <!-- Split-Screen (Desktop) / Full-Screen + Floating PiP (Mobile) -->
                 <div class="position-relative">
                     <div class="vc-stage">
                         <!-- Partner Pane -->
-                        <div class="vc-pane">
+                        <div class="vc-pane vc-pane-partner">
                             <img src="./assets/images/date-logo.png" id="vcPartnerImg" alt="Partner VC">
                             <video id="vcPartnerVideo" autoplay playsinline class="d-none"></video>
                             <span class="position-absolute top-0 start-0 m-3 badge od-pill bg-dark bg-opacity-75">
@@ -50,12 +65,12 @@
                             </div>
                         </div>
 
-                        <!-- Local User Camera Pane (Real Webcam) -->
-                        <div class="vc-pane">
+                        <!-- Local User Camera Pane (Floating PiP on Mobile) -->
+                        <div class="vc-pane vc-pane-local" id="vcLocalPipPane" title="Ketuk untuk perkecil/perbesar kamera kamu">
                             <video id="vcLocalVideo" autoplay playsinline muted class="d-none"></video>
                             <div id="vcLocalFallback" class="vc-local-fallback">
                                 <img src="./assets/images/date-logo.png" data-od-user-avatar alt="Kamu">
-                                <div class="fw-bold fs-5" data-od-user-name>Raka Pratama</div>
+                                <div class="fw-bold fs-5" data-od-user-name>Kamu</div>
                                 <div class="small text-white-50 mb-3" id="vcCamStatus">Menyiapkan kamera...</div>
                                 <button type="button" class="btn btn-sm od-btn-primary d-none" id="vcRetryCamBtn">
                                     <i class="bi bi-camera-video me-1"></i> Aktifkan Kamera
@@ -83,7 +98,7 @@
                     </div>
                 </div>
 
-                <!-- VC Controls -->
+                <!-- VC Controls (Floating glassmorphism bar on mobile) -->
                 <div class="vc-controls">
                     <button type="button" class="vc-ctrl-btn" id="vcBtnMic" title="Toggle Mikrofon">
                         <i class="bi bi-mic-fill"></i>
@@ -109,7 +124,7 @@
     </div>
 
     <nav id="odBottomNav"></nav>
-</html>
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -117,7 +132,8 @@
     <script src="./assets/js/firebase-config.js"></script>
     <script src="./assets/js/data.js"></script>
     <script src="./assets/js/geo.js"></script>
-    <script src="./assets/js/store.js?v=3.4"></script>
-    <script src="./assets/js/vc.js?v=3.4"></script>
-    <script src="./assets/js/app.js?v=3.4"></script>
+    <script src="./assets/js/store.js?v=3.6"></script>
+    <script src="./assets/js/vc.js?v=3.6"></script>
+    <script src="./assets/js/app.js?v=3.6"></script>
 </body>
+</html>

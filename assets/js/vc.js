@@ -236,6 +236,11 @@ window.OurDateVC = (function () {
         const partnerGreeting = document.getElementById("vcPartnerGreeting");
         const myLoveBadge = document.getElementById("vcMyLoveBadge");
         const partnerLoveBadge = document.getElementById("vcPartnerLoveBadge");
+        const myLoveBadgeMobile = document.getElementById("vcMyLoveBadgeMobile");
+        const partnerLoveBadgeMobile = document.getElementById("vcPartnerLoveBadgeMobile");
+        const enterFsBtn = document.getElementById("vcEnterFullscreenBtn");
+        const exitFsBtn = document.getElementById("vcExitFullscreenBtn");
+        const localPipPane = document.getElementById("vcLocalPipPane");
         const mutualOverlay = document.getElementById("vcMutualOverlay");
         const mutualPartnerName = document.getElementById("vcMutualPartnerName");
         const mutualChatLink = document.getElementById("vcMutualChatLink");
@@ -262,7 +267,32 @@ window.OurDateVC = (function () {
             partnerLoveBadge.className = `vc-love-pill ${partnerLove ? "active" : ""}`;
             partnerLoveBadge.innerHTML = `<i class="bi bi-heart${partnerLove ? "-fill" : ""} me-1"></i> Partner ${partnerLove ? "❤️" : ""}`;
 
+            if (myLoveBadgeMobile) {
+                myLoveBadgeMobile.className = `vc-love-pill ${myLove ? "active" : ""}`;
+                myLoveBadgeMobile.innerHTML = `<i class="bi bi-heart${myLove ? "-fill" : ""}"></i>`;
+            }
+            if (partnerLoveBadgeMobile) {
+                partnerLoveBadgeMobile.className = `vc-love-pill ${partnerLove ? "active" : ""}`;
+                partnerLoveBadgeMobile.innerHTML = `<i class="bi bi-heart${partnerLove ? "-fill" : ""}"></i>`;
+            }
+
             btnLove.classList.toggle("active", myLove);
+        }
+
+        function setMobileFullscreen(on) {
+            if (window.innerWidth < 768) {
+                document.body.classList.toggle("vc-fullscreen-active", !!on);
+            } else {
+                document.body.classList.remove("vc-fullscreen-active");
+            }
+        }
+
+        if (enterFsBtn) enterFsBtn.addEventListener("click", () => setMobileFullscreen(true));
+        if (exitFsBtn) exitFsBtn.addEventListener("click", () => setMobileFullscreen(false));
+        if (localPipPane) {
+            localPipPane.addEventListener("click", () => {
+                if (window.innerWidth < 768) localPipPane.classList.toggle("pip-mini");
+            });
         }
 
         function setWaitingUI(statusMsg, subMsg) {
@@ -397,6 +427,7 @@ window.OurDateVC = (function () {
 
         function startFirebaseQueueSearch() {
             cleanupRoomAndQueue();
+            setMobileFullscreen(true);
 
             if (!db) {
                 if (peerStatus) peerStatus.textContent = "Offline";
@@ -542,6 +573,7 @@ window.OurDateVC = (function () {
         btnContinue.addEventListener("click", startFirebaseQueueSearch);
 
         setWaitingUI();
+        setMobileFullscreen(true);
         startCamera();
 
         window.addEventListener("beforeunload", () => {

@@ -1575,3 +1575,303 @@ body[data-page="chat"] .od-chat-messages::-webkit-scrollbar-thumb {
         display: inline-flex;
     }
 }
+
+/* ------------------------------------------------------------
+   Mobile Full-Screen VC & WhatsApp-Style Floating PiP (< 768px)
+   Desktop (>= 768px) remains completely untouched.
+   ------------------------------------------------------------ */
+.vc-mobile-topbar {
+    display: none;
+}
+
+.od-call-controls {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.9rem;
+    margin-top: 0.9rem;
+}
+
+/* Desktop keeps modal call controls below stage cleanly */
+@media (min-width: 768px) {
+    .vc-pane-local.pip-mini {
+        opacity: 1;
+    }
+    #callSwitchCamBtn.d-none {
+        display: none !important;
+    }
+}
+
+@media (max-width: 767.98px) {
+    /* ---------- Live VC (vc.html) Full-Screen Mode ---------- */
+    body[data-page="vc"].vc-fullscreen-active #odMobileHeader,
+    body[data-page="vc"].vc-fullscreen-active #odBottomNav,
+    body[data-page="vc"].vc-fullscreen-active .vc-desktop-header {
+        display: none !important;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .od-main {
+        padding: 0 !important;
+        margin: 0 !important;
+        height: 100dvh;
+        height: 100vh;
+        overflow: hidden;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .vc-mobile-topbar {
+        display: flex;
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        z-index: 1055;
+        padding: calc(0.65rem + env(safe-area-inset-top)) 0.85rem 1.25rem;
+        background: linear-gradient(to bottom, rgba(15, 23, 42, 0.82), transparent);
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        color: #ffffff;
+        pointer-events: none;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .vc-mobile-topbar > * {
+        pointer-events: auto;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .vc-stage {
+        position: fixed;
+        inset: 0;
+        z-index: 1040;
+        display: block;
+        width: 100vw;
+        height: 100dvh;
+        height: 100vh;
+        min-height: 0;
+        gap: 0;
+        background: #0f172a;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .vc-pane-partner {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        border-radius: 0;
+        border: none;
+        aspect-ratio: auto;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .vc-pane-partner img,
+    body[data-page="vc"].vc-fullscreen-active .vc-pane-partner video {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .vc-pane-partner .vc-overlay-bottom {
+        padding-bottom: calc(7.4rem + env(safe-area-inset-bottom));
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .vc-pane-partner > .badge {
+        top: calc(3.8rem + env(safe-area-inset-top)) !important;
+        left: 0.85rem !important;
+        margin: 0 !important;
+    }
+
+    /* Floating PiP for local user camera (top-right) */
+    body[data-page="vc"].vc-fullscreen-active .vc-pane-local {
+        position: fixed;
+        top: calc(3.8rem + env(safe-area-inset-top));
+        right: 0.85rem;
+        z-index: 1060;
+        width: 100px;
+        height: 145px;
+        min-height: 0;
+        aspect-ratio: auto;
+        border-radius: 14px;
+        border: 2px solid rgba(255, 255, 255, 0.72);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+        cursor: pointer;
+        transition: all 0.25s ease;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .vc-pane-local.pip-mini {
+        width: 68px;
+        height: 94px;
+        opacity: 0.9;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .vc-pane-local .vc-local-fallback {
+        padding: 0.4rem;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .vc-pane-local .vc-local-fallback img {
+        width: 42px;
+        height: 42px;
+        margin-bottom: 0.25rem;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .vc-pane-local .vc-local-fallback .fs-5 {
+        font-size: 0.72rem !important;
+        line-height: 1.1;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .vc-pane-local .vc-local-fallback .small,
+    body[data-page="vc"].vc-fullscreen-active .vc-pane-local > .badge {
+        display: none;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .vc-mutual-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 1080;
+        border-radius: 0;
+    }
+
+    /* Glassmorphism floating bottom controls */
+    body[data-page="vc"].vc-fullscreen-active .vc-controls {
+        position: fixed;
+        left: 0.75rem;
+        right: 0.75rem;
+        bottom: calc(0.65rem + env(safe-area-inset-bottom));
+        z-index: 1065;
+        margin: 0;
+        padding: 0.65rem 0.75rem;
+        border-radius: 24px;
+        background: rgba(15, 23, 42, 0.48);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        gap: 0.55rem;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .vc-ctrl-btn {
+        width: 46px;
+        height: 46px;
+        font-size: 1.15rem;
+        background: rgba(255, 255, 255, 0.18);
+        color: #ffffff;
+        border-color: rgba(255, 255, 255, 0.2);
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .vc-ctrl-btn.love {
+        width: 54px;
+        height: 54px;
+        font-size: 1.35rem;
+        background: var(--od-gradient);
+        border: none;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active .vc-ctrl-btn.muted {
+        background: #ef4444;
+        border-color: #ef4444;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active #vcBtnStartQueue,
+    body[data-page="vc"].vc-fullscreen-active #vcBtnNext {
+        height: 42px !important;
+        font-size: 0.8rem;
+        padding: 0.35rem 0.9rem !important;
+    }
+
+    body[data-page="vc"].vc-fullscreen-active #vcBtnNext {
+        background: rgba(255, 255, 255, 0.14);
+        border-color: rgba(255, 255, 255, 0.35);
+        color: #ffffff;
+    }
+
+    /* ---------- In-Chat Call Modal (chat.html) WhatsApp-Style ---------- */
+    #inChatCallModal .modal-content {
+        height: 100dvh;
+        height: 100vh;
+        border-radius: 0 !important;
+        background: #0f172a;
+        color: #ffffff;
+        position: relative;
+    }
+
+    #inChatCallModal .modal-header {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        z-index: 30;
+        padding: calc(0.9rem + env(safe-area-inset-top)) 1rem 1.75rem;
+        background: linear-gradient(to bottom, rgba(15, 23, 42, 0.82), transparent);
+        color: #ffffff;
+    }
+
+    #inChatCallModal .modal-header .text-od-muted {
+        color: rgba(255, 255, 255, 0.78) !important;
+    }
+
+    #inChatCallModal .modal-body {
+        padding: 0 !important;
+        height: 100%;
+        position: relative;
+    }
+
+    #inChatCallModal .od-call-stage {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        border-radius: 0;
+    }
+
+    #inChatCallModal .od-call-remote-video {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    #inChatCallModal .od-call-local-pip {
+        position: fixed;
+        top: calc(4.8rem + env(safe-area-inset-top));
+        right: 0.9rem;
+        bottom: auto;
+        z-index: 35;
+        width: 96px;
+        height: 136px;
+        border-radius: 16px;
+        border: 2px solid rgba(255, 255, 255, 0.75);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+        transition: all 0.25s ease;
+        cursor: pointer;
+    }
+
+    #inChatCallModal .od-call-local-pip.pip-mini {
+        width: 68px;
+        height: 96px;
+        opacity: 0.9;
+    }
+
+    #inChatCallModal .od-call-controls {
+        position: fixed;
+        left: 1rem;
+        right: 1rem;
+        bottom: calc(1.1rem + env(safe-area-inset-bottom));
+        z-index: 40;
+        margin: 0;
+        padding: 0.7rem 1rem;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.5);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+
+    #inChatCallModal .vc-ctrl-btn {
+        background: rgba(255, 255, 255, 0.18);
+        color: #ffffff;
+        border-color: rgba(255, 255, 255, 0.22);
+    }
+
+    #inChatCallModal .vc-ctrl-btn.od-call-hangup {
+        background: #ef4444;
+        border-color: #ef4444;
+    }
+}

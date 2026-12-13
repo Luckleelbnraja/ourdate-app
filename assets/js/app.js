@@ -958,7 +958,9 @@ window.OurDateApp = (function () {
         const callLocalVideo = document.getElementById("callLocalVideo");
         const callMicToggle = document.getElementById("callMicToggle");
         const callCamToggle = document.getElementById("callCamToggle");
+        const callSwitchCamBtn = document.getElementById("callSwitchCamBtn");
         const callHangupBtn = document.getElementById("callHangupBtn");
+        let callFacingMode = "user";
 
         const params = new URLSearchParams(window.location.search);
         const requestedUser = params.get("user");
@@ -1053,6 +1055,8 @@ window.OurDateApp = (function () {
             callCamToggle.classList.toggle("d-none", !isVideo);
             callCamToggle.classList.remove("muted");
             callCamToggle.innerHTML = '<i class="bi bi-camera-video-fill"></i>';
+            if (callSwitchCamBtn) callSwitchCamBtn.classList.toggle("d-none", !isVideo);
+            callFacingMode = "user";
 
             callTitle.textContent = isVideo ? "Video Call (VC)" : "Voice Call";
             callStatus.textContent = incomingInvite ? "Menerima panggilan..." : "Mengakses perangkat media...";
@@ -1069,7 +1073,7 @@ window.OurDateApp = (function () {
                 if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
                     callStream = await navigator.mediaDevices.getUserMedia({
                         audio: { echoCancellation: true, noiseSuppression: true },
-                        video: isVideo
+                        video: isVideo ? { facingMode: callFacingMode } : false
                     });
                     if (isVideo) {
                         callLocalVideo.srcObject = callStream;
@@ -1218,6 +1222,40 @@ window.OurDateApp = (function () {
                 callLocalVideo.classList.toggle("d-none", !callCamOn);
                 callCamToggle.classList.toggle("muted", !callCamOn);
                 callCamToggle.innerHTML = `<i class="bi bi-camera-video${callCamOn ? "-fill" : "-off-fill"}"></i>`;
+            });
+        }
+        if (callSwitchCamBtn) {
+            callSwitchCamBtn.addEventListener("click", async () => {
+                if (!callStream || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+                callFacingMode = callFacingMode === "user" ? "environment" : "user";
+                try {
+                    const newCamStream = await navigator.mediaDevices.getUserMedia({
+                        video: { facingMode: callFacingMode },
+                        audio: false
+                    });
+                    const newTrack = newCamStream.getVideoTracks()[0];
+                    if (!newTrack) return;
+                    const oldTrack = callStream.getVideoTracks()[0];
+                    if (oldTrack) {
+                        callStream.removeTrack(oldTrack);
+                        oldTrack.stop();
+                    }
+                    newTrack.enabled = callCamOn;
+                    callStream.addTrack(newTrack);
+                    callLocalVideo.srcObject = callStream;
+                    callLocalVideo.play().catch(() => {});
+                    if (activeMediaCall && activeMediaCall.pc) {
+                        const sender = activeMediaCall.pc.getSenders().find((s) => s.track && s.track.kind === "video");
+                        if (sender) sender.replaceTrack(newTrack).catch(() => {});
+                    }
+                } catch (err) {
+                    showToast("Tidak bisa mengganti kamera di perangkat ini.", "warning");
+                }
+            });
+        }
+        if (callLocalVideo) {
+            callLocalVideo.addEventListener("click", () => {
+                if (window.innerWidth < 768) callLocalVideo.classList.toggle("pip-mini");
             });
         }
 

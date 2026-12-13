@@ -1156,7 +1156,7 @@ window.OurDateApp = (function () {
                     activeMediaCall = OurDateVC.createFirebaseCall({
                         db,
                         signalPath,
-                        localStream,
+                        localStream: callStream,
                         isCaller,
                         onRemoteStream: (remoteStream) => {
                             attachChatRemoteStream(remoteStream);

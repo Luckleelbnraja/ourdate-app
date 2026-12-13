@@ -41,51 +41,76 @@ window.OurDateStore = (function () {
         }
     }
 
-    function normalizeAccount(acc) {
-        const name = (acc.name || `${acc.firstName || ""} ${acc.lastName || ""}`.trim() || "Raka Pratama").trim();
-        const parts = name.split(/\s+/);
-        const rawUser = (acc.username || "").trim().replace(/^@+/, "");
-        const cleanUser = rawUser || name.toLowerCase().replace(/[^a-z0-9.]/g, "") || "ourdate.user";
+    function cleanUsername(raw) {
+        return String(raw || "").trim().toLowerCase().replace(/^@+/, "");
+    }
+
+    function isValidUsername(u) {
+        return /^[a-z0-9_]{3,20}$/.test(cleanUsername(u));
+    }
+
+    function validatePasswordStrength(password) {
+        const pw = String(password || "");
+        const checks = {
+            length: pw.length >= 8,
+            upper: /[A-Z]/.test(pw),
+            lower: /[a-z]/.test(pw),
+            number: /[0-9]/.test(pw)
+        };
+        const score = Object.values(checks).filter(Boolean).length;
         return {
-            id: (acc.id || acc.ourDateId || DEFAULT_DEMO_ACCOUNT.id).toUpperCase(),
-            ourDateId: (acc.id || acc.ourDateId || DEFAULT_DEMO_ACCOUNT.id).toUpperCase(),
+            checks,
+            score,
+            ok: checks.length && checks.upper && checks.lower && checks.number
+        };
+    }
+
+    async function hashPassword(username, password) {
+        const data = `${cleanUsername(username)}:${String(password || "")}`;
+        if (window.crypto && crypto.subtle) {
+            const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data));
+            return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+        }
+        // Fallback deterministic hash only if Web Crypto unavailable
+        let h = 2166136261;
+        for (let i = 0; i < data.length; i++) {
+            h ^= data.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+        }
+        return `fnv_${(h >>> 0).toString(16)}`;
+    }
+
+    function normalizeAccount(acc) {
+        const name = (acc.name || `${acc.firstName || ""} ${acc.lastName || ""}`.trim() || "Pengguna").trim();
+        const parts = name.split(/\s+/);
+        const uClean = cleanUsername(acc.username || acc.id || "user");
+        const id = uClean || "user";
+        return {
+            id,
+            ourDateId: id,
             name,
-            firstName: parts[0] || "Raka",
+            firstName: parts[0] || "Pengguna",
             lastName: parts.slice(1).join(" "),
-            username: `@${cleanUser}`,
+            username: `@${id}`,
             gender: acc.gender === "wanita" ? "wanita" : "pria",
-            age: Number(acc.age) || 24,
+            age: Number(acc.age) || 23,
             city: (acc.city || "Manado").trim(),
             job: acc.job || "Member OurDate",
             bio: acc.bio || "Baru bergabung di OurDate! Salam kenal semuanya.",
             interests: Array.isArray(acc.interests) ? acc.interests : ["Kopi", "Musik", "Traveling"],
             avatar: acc.avatar || "./assets/images/date-logo.png",
-            password: acc.password || ""
+            passwordHash: acc.passwordHash || ""
         };
     }
 
     function generateOurDateId() {
-        const accounts = getAccounts();
-        for (let i = 0; i < 20; i++) {
-            const candidate = `OD-${Math.floor(1000 + Math.random() * 9000)}`;
-            if (!accounts.some((a) => a.id === candidate)) return candidate;
-        }
-        return `OD-${Date.now().toString().slice(-4)}`;
+        return `user_${Math.floor(1000 + Math.random() * 9000)}`;
     }
 
     function getAccounts() {
-        let list = safeRead(ACCOUNTS_KEY, null);
-        if (!Array.isArray(list) || list.length === 0) {
-            list = [normalizeAccount(DEFAULT_DEMO_ACCOUNT)];
-            safeWrite(ACCOUNTS_KEY, list);
-            return list;
-        }
-        const normalized = list.map(normalizeAccount);
-        if (!normalized.some((a) => a.id === DEFAULT_DEMO_ACCOUNT.id)) {
-            normalized.unshift(normalizeAccount(DEFAULT_DEMO_ACCOUNT));
-            safeWrite(ACCOUNTS_KEY, normalized);
-        }
-        return normalized;
+        const list = safeRead(ACCOUNTS_KEY, null);
+        if (!Array.isArray(list)) return [];
+        return list.map(normalizeAccount).filter((a) => a.id && a.id !== "od-4921");
     }
 
     function saveAccounts(list) {
@@ -93,12 +118,8 @@ window.OurDateStore = (function () {
     }
 
     function getSession() {
-        let sess = safeRead(SESSION_KEY, null);
-        if (!sess || !sess.id) {
-            const demo = getAccounts().find((a) => a.id === DEFAULT_DEMO_ACCOUNT.id) || normalizeAccount(DEFAULT_DEMO_ACCOUNT);
-            safeWrite(SESSION_KEY, demo);
-            return demo;
-        }
+        const sess = safeRead(SESSION_KEY, null);
+        if (!sess || !sess.id) return null;
         return normalizeAccount(sess);
     }
 
@@ -117,7 +138,7 @@ window.OurDateStore = (function () {
     }
 
     function getPairId(idA, idB) {
-        return [String(idA || "").toUpperCase(), String(idB || "").toUpperCase()].sort().join("_");
+        return [cleanUsername(idA), cleanUsername(idB)].sort().join("__");
     }
 
     function syncUserToFirebase(account) {
@@ -134,6 +155,7 @@ window.OurDateStore = (function () {
             job: account.job || "Member OurDate",
             bio: account.bio || "",
             avatar: (account.avatar && account.avatar.length < 200000) ? account.avatar : "./assets/images/date-logo.png",
+            passwordHash: account.passwordHash || "",
             updatedAt: Date.now()
         };
         db.ref(`users/${account.id}`).set(safeUser).catch(() => {});
@@ -147,7 +169,7 @@ window.OurDateStore = (function () {
         ref.set({
             id: user.id,
             name: user.name,
-            peerId: `ourdate-${user.id.toLowerCase()}`,
+            peerId: `ourdate-${user.id}`,
             status: "online",
             lastSeen: Date.now()
         }).catch(() => {});
@@ -159,7 +181,7 @@ window.OurDateStore = (function () {
     function fetchPresenceById(accountId) {
         const db = getDb();
         if (!db || !accountId) return Promise.resolve(null);
-        return db.ref(`presence/${String(accountId).toUpperCase()}`).once("value")
+        return db.ref(`presence/${cleanUsername(accountId)}`).once("value")
             .then((snap) => snap.val() || null)
             .catch(() => null);
     }
@@ -167,7 +189,7 @@ window.OurDateStore = (function () {
     function removePresence(accountId) {
         const db = getDb();
         if (!db || !accountId) return;
-        db.ref(`presence/${String(accountId).toUpperCase()}`).remove().catch(() => {});
+        db.ref(`presence/${cleanUsername(accountId)}`).remove().catch(() => {});
     }
 
     function subscribeUsers(onUsers) {
@@ -198,21 +220,29 @@ window.OurDateStore = (function () {
     function fetchFirebaseUserById(id) {
         const db = getDb();
         if (!db || !id) return Promise.resolve(null);
-        return db.ref(`users/${String(id).toUpperCase()}`).once("value")
+        return db.ref(`users/${cleanUsername(id)}`).once("value")
             .then((snap) => snap.val() || null)
             .catch(() => null);
     }
 
-    function sendFirebaseRequest(targetOurDateId, senderUser, message) {
+    async function isUsernameTaken(username) {
+        const u = cleanUsername(username);
+        if (!u) return true;
+        if (getAccounts().some((a) => a.id === u)) return true;
+        const remote = await fetchFirebaseUserById(u);
+        return !!remote;
+    }
+
+    function sendFirebaseRequest(targetId, senderUser, message) {
         const db = getDb();
-        if (!db || !targetOurDateId || !senderUser) return;
-        db.ref(`requests/${String(targetOurDateId).toUpperCase()}/${senderUser.id}`).set({
-            id: senderUser.id,
-            ourDateId: senderUser.id,
+        if (!db || !targetId || !senderUser) return;
+        db.ref(`requests/${cleanUsername(targetId)}/${cleanUsername(senderUser.id)}`).set({
+            id: cleanUsername(senderUser.id),
+            ourDateId: cleanUsername(senderUser.id),
             name: senderUser.name,
             username: senderUser.username,
             photo: (senderUser.avatar && senderUser.avatar.length < 200000) ? senderUser.avatar : "./assets/images/date-logo.png",
-            message: message || `Hai! ${senderUser.name} ingin terhubung dengan kamu di OurDate.`,
+            message: message || `Hai! ${senderUser.name} (${senderUser.username}) ingin terhubung di OurDate.`,
             time: formatTimeNow(),
             ts: Date.now()
         }).catch(() => {});
@@ -221,13 +251,13 @@ window.OurDateStore = (function () {
     function removeFirebaseRequest(ownerId, senderId) {
         const db = getDb();
         if (!db || !ownerId || !senderId) return;
-        db.ref(`requests/${String(ownerId).toUpperCase()}/${String(senderId).toUpperCase()}`).remove().catch(() => {});
+        db.ref(`requests/${cleanUsername(ownerId)}/${cleanUsername(senderId)}`).remove().catch(() => {});
     }
 
     function subscribeRequests(ownerId, onChange) {
         const db = getDb();
         if (!db || !ownerId) return () => {};
-        const ref = db.ref(`requests/${String(ownerId).toUpperCase()}`);
+        const ref = db.ref(`requests/${cleanUsername(ownerId)}`);
         const handler = (snap) => {
             const val = snap.val() || {};
             onChange(Object.values(val));
@@ -240,7 +270,7 @@ window.OurDateStore = (function () {
         const db = getDb();
         if (!db || !pairId || !text) return;
         db.ref(`chats/${pairId}/messages`).push({
-            senderId: String(senderId).toUpperCase(),
+            senderId: cleanUsername(senderId),
             text: text.trim(),
             time: formatTimeNow(),
             ts: Date.now()
@@ -366,84 +396,88 @@ window.OurDateStore = (function () {
         return new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
     }
 
-    // ---- Accounts & Auth ----
-    function registerAccount(info) {
+    // ---- Accounts & Auth (Unique Username + Strong SHA-256 Password) ----
+    async function registerAccount(info) {
+        const uClean = cleanUsername(info.username);
+        if (!isValidUsername(uClean)) {
+            return { ok: false, error: "Username hanya boleh huruf kecil, angka, dan underscore (_), minimal 3–20 karakter." };
+        }
+        const strength = validatePasswordStrength(info.password);
+        if (!strength.ok) {
+            return { ok: false, error: "Password harus minimal 8 karakter, ada huruf besar, huruf kecil, dan angka." };
+        }
+        if (await isUsernameTaken(uClean)) {
+            return { ok: false, error: `Username "@${uClean}" sudah dipakai orang lain. Coba username lain.` };
+        }
+
+        const passwordHash = await hashPassword(uClean, info.password);
         const accounts = getAccounts();
         const newAcc = normalizeAccount({
-            id: info.id || generateOurDateId(),
+            id: uClean,
             name: info.name,
-            username: info.username,
+            username: uClean,
             gender: info.gender || "pria",
             age: info.age,
             city: info.city,
-            password: info.password || "",
+            passwordHash,
             bio: info.bio || "Baru bergabung di OurDate! Salam kenal semuanya.",
             avatar: "./assets/images/date-logo.png"
         });
 
-        const existingIdx = accounts.findIndex((a) => a.id === newAcc.id);
-        if (existingIdx >= 0) accounts[existingIdx] = newAcc;
-        else accounts.push(newAcc);
-
+        accounts.push(newAcc);
         saveAccounts(accounts);
         setSession(newAcc);
         syncUserToFirebase(newAcc);
         initPresence(newAcc);
 
-        // Set smart default target gender for this new account
         const st = getAppState();
         st.filters.targetGender = smartTargetGender(newAcc.gender);
         saveAppState(st);
 
-        return newAcc;
+        return { ok: true, account: newAcc };
     }
 
     async function loginWithCredentialsAsync(identifier, password) {
-        const localRes = loginWithCredentials(identifier, password);
-        if (localRes.ok) {
-            syncUserToFirebase(localRes.account);
-            initPresence(localRes.account);
-            return localRes;
+        const uClean = cleanUsername(identifier);
+        if (!uClean) return { ok: false, error: "Masukkan username kamu." };
+        if (!password) return { ok: false, error: "Kata sandi wajib diisi untuk keamanan akun." };
+
+        let account = getAccounts().find((a) => a.id === uClean);
+        if (!account) {
+            const remote = await fetchFirebaseUserById(uClean);
+            if (remote && remote.id) account = normalizeAccount(remote);
         }
-        const raw = (identifier || "").trim().toUpperCase();
-        if (raw.startsWith("OD-")) {
-            const remote = await fetchFirebaseUserById(raw);
-            if (remote && remote.id) {
-                const norm = normalizeAccount(remote);
-                const accounts = getAccounts();
-                if (!accounts.some((a) => a.id === norm.id)) {
-                    accounts.push(norm);
-                    saveAccounts(accounts);
-                }
-                setSession(norm);
-                initPresence(norm);
-                return { ok: true, account: norm };
-            }
+
+        if (!account) {
+            return { ok: false, error: `Username "@${uClean}" tidak ditemukan.` };
         }
-        return localRes;
+
+        if (!account.passwordHash) {
+            return { ok: false, error: "Akun ini belum memiliki password. Silakan daftar ulang dengan username baru & password kuat." };
+        }
+
+        const enteredHash = await hashPassword(uClean, password);
+        if (enteredHash !== account.passwordHash) {
+            return { ok: false, error: "Kata sandi salah! Periksa kembali username dan kata sandi kamu." };
+        }
+
+        const accounts = getAccounts();
+        const idx = accounts.findIndex((a) => a.id === account.id);
+        if (idx >= 0) accounts[idx] = account;
+        else accounts.push(account);
+        saveAccounts(accounts);
+
+        setSession(account);
+        syncUserToFirebase(account);
+        initPresence(account);
+        return { ok: true, account };
     }
 
     function loginWithCredentials(identifier, password) {
-        const needle = (identifier || "").trim().toLowerCase().replace(/^@+/, "");
-        if (!needle) return { ok: false, error: "Masukkan Email, Username, atau OurDate ID." };
-
-        const accounts = getAccounts();
-        const found = accounts.find((a) =>
-            a.id.toLowerCase() === needle ||
-            a.username.toLowerCase().replace(/^@+/, "") === needle ||
-            a.name.toLowerCase() === needle
-        );
-
-        if (!found) {
-            return { ok: false, error: `Akun "${identifier.trim()}" tidak ditemukan. Pilih dari Daftar Akun Tersimpan atau daftar baru.` };
-        }
-
-        if (found.password && password && found.password !== password) {
-            return { ok: false, error: "Kata sandi salah untuk akun ini." };
-        }
-
-        setSession(found);
-        return { ok: true, account: found };
+        const uClean = cleanUsername(identifier);
+        if (!uClean) return { ok: false, error: "Masukkan username kamu." };
+        if (!password) return { ok: false, error: "Kata sandi wajib diisi." };
+        return { ok: false, error: "Gunakan login async." };
     }
 
     function loginById(accountId) {
@@ -696,6 +730,11 @@ window.OurDateStore = (function () {
         ACCOUNTS_KEY,
         SESSION_KEY,
         STATE_KEY,
+        cleanUsername,
+        isValidUsername,
+        validatePasswordStrength,
+        hashPassword,
+        isUsernameTaken,
         generateOurDateId,
         getAccounts,
         getSession,

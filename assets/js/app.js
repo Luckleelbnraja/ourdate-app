@@ -93,15 +93,16 @@ window.OurDateApp = (function () {
     }
 
     function syncUserMini() {
-        const { user } = OurDateStore.getState();
+        const user = OurDateStore.getSession();
+        if (!user) return;
         document.querySelectorAll("[data-od-user-name]").forEach((el) => {
             el.textContent = `${user.firstName} ${user.lastName}`.trim();
         });
         document.querySelectorAll("[data-od-user-id]").forEach((el) => {
-            el.textContent = user.ourDateId;
+            el.textContent = user.username;
         });
         document.querySelectorAll("[data-od-user-meta]").forEach((el) => {
-            el.textContent = `${user.ourDateId} · ${user.city}`;
+            el.textContent = `${user.username} · ${user.city}`;
         });
         document.querySelectorAll("[data-od-user-avatar]").forEach((el) => {
             el.src = user.avatar || "./assets/images/date-logo.png";
@@ -294,10 +295,11 @@ window.OurDateApp = (function () {
         `).join("");
 
         const { user, matches, likedIds, incomingRequests } = OurDateStore.getState();
+        if (!user) return;
         const welcomeEl = document.getElementById("welcomeUserName");
         if (welcomeEl) welcomeEl.textContent = user.firstName;
         const idEl = document.getElementById("indexUserId");
-        if (idEl) idEl.textContent = user.ourDateId;
+        if (idEl) idEl.textContent = user.username;
         const statMatches = document.getElementById("statMatches");
         if (statMatches) statMatches.textContent = matches.length;
         const statLikes = document.getElementById("statLikes");
@@ -800,8 +802,8 @@ window.OurDateApp = (function () {
         let callCamOn = true;
 
         const { user } = OurDateStore.getState();
-        if (myIdDisplay) myIdDisplay.textContent = user.ourDateId;
-        if (copyMyIdBtn) copyMyIdBtn.addEventListener("click", () => copyText(user.ourDateId, `OurDate ID ${user.ourDateId} disalin!`));
+        if (myIdDisplay && user) myIdDisplay.textContent = user.username;
+        if (copyMyIdBtn && user) copyMyIdBtn.addEventListener("click", () => copyText(user.username, `Username ${user.username} disalin!`));
 
         function formatDuration(sec) {
             const m = String(Math.floor(sec / 60)).padStart(2, "0");
@@ -1379,9 +1381,9 @@ window.OurDateApp = (function () {
         let selectedInterests = [...(user.interests || [])];
         let avatarData = user.avatar || "./assets/images/date-logo.png";
 
-        if (idText) idText.textContent = user.ourDateId;
-        if (usernameText) usernameText.textContent = user.username;
-        if (copyBtn) copyBtn.addEventListener("click", () => copyText(user.ourDateId, `OurDate ID ${user.ourDateId} disalin!`));
+        if (idText && user) idText.textContent = user.username;
+        if (usernameText && user) usernameText.textContent = `${user.gender === "wanita" ? "Wanita" : "Pria"} · ${user.city}`;
+        if (copyBtn && user) copyBtn.addEventListener("click", () => copyText(user.username, `Username ${user.username} disalin!`));
 
         preview.src = avatarData;
         firstName.value = user.firstName;
@@ -1518,24 +1520,27 @@ window.OurDateApp = (function () {
     }
 
     // --------------------------------------------------------
-    // Page: Login & Account Registry (ourdate_accounts_v2)
+    // Page: Login & Register (Unique @username + Strong SHA-256 Password)
     // --------------------------------------------------------
     function initLoginPage() {
-        const guestBtn = document.getElementById("guestLoginBtn");
-        if (!guestBtn) return;
+        const loginForm = document.getElementById("loginForm");
+        const registerForm = document.getElementById("registerForm");
+        if (!loginForm && !registerForm) return;
 
         const errorBox = document.getElementById("loginErrorBox");
         const loginIdentifier = document.getElementById("loginIdentifier");
         const loginPassword = document.getElementById("loginPassword");
+        const savedAccountsWrap = document.getElementById("savedAccountsWrap");
         const savedAccountsList = document.getElementById("savedAccountsList");
-        const previewId = document.getElementById("generatedIdPreview");
+        const regUsername = document.getElementById("regUsername");
+        const usernameHint = document.getElementById("usernameStatusHint");
+        const regPassword = document.getElementById("regPassword");
+        const regPasswordConfirm = document.getElementById("regPasswordConfirm");
+        const pwBar = document.getElementById("pwStrengthBar");
+        const pwChecklist = document.getElementById("pwChecklist");
 
-        // Always keep login input clean (fix duplicated ID string bug)
         if (loginIdentifier) loginIdentifier.value = "";
         if (loginPassword) loginPassword.value = "";
-
-        let pendingId = OurDateStore.generateOurDateId();
-        if (previewId) previewId.textContent = pendingId;
 
         function showErr(msg) {
             if (!errorBox) return;
@@ -1546,41 +1551,88 @@ window.OurDateApp = (function () {
             if (errorBox) errorBox.classList.add("d-none");
         }
 
+        // Toggle password visibility
+        document.querySelectorAll("[data-toggle-pw]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const input = document.getElementById(btn.dataset.togglePw);
+                if (!input) return;
+                const show = input.type === "password";
+                input.type = show ? "text" : "password";
+                btn.innerHTML = `<i class="bi bi-eye${show ? "-slash" : ""}"></i>`;
+            });
+        });
+
+        // Live saved username chips (prefill username ONLY — password still required!)
         function renderSavedAccounts() {
-            if (!savedAccountsList) return;
+            if (!savedAccountsList || !savedAccountsWrap) return;
             const accounts = OurDateStore.getAccounts();
+            if (accounts.length === 0) {
+                savedAccountsWrap.classList.add("d-none");
+                return;
+            }
+            savedAccountsWrap.classList.remove("d-none");
             savedAccountsList.innerHTML = accounts.map((a) => `
-                <button type="button" class="od-account-chip" data-quick-account="${escapeHtml(a.id)}">
+                <button type="button" class="od-account-chip" data-prefill-user="${escapeHtml(a.id)}">
                     <img src="${a.avatar || "./assets/images/date-logo.png"}" alt="${escapeHtml(a.name)}">
                     <div>
-                        <div class="fw-bold lh-sm">${escapeHtml(a.name)}</div>
-                        <div class="text-od-muted font-monospace" style="font-size:0.72rem;">${escapeHtml(a.id)} · ${a.gender === "wanita" ? "Wanita" : "Pria"}</div>
+                        <div class="fw-bold lh-sm">${escapeHtml(a.username)}</div>
+                        <div class="text-od-muted" style="font-size:0.72rem;">${escapeHtml(a.name)}</div>
                     </div>
                 </button>
             `).join("");
 
-            savedAccountsList.querySelectorAll("[data-quick-account]").forEach((btn) => {
+            savedAccountsList.querySelectorAll("[data-prefill-user]").forEach((btn) => {
                 btn.addEventListener("click", () => {
-                    OurDateStore.loginById(btn.dataset.quickAccount);
-                    window.location.href = "index.html";
+                    loginIdentifier.value = btn.dataset.prefillUser;
+                    loginPassword.value = "";
+                    loginPassword.focus();
+                    clearErr();
                 });
             });
         }
 
-        const regenBtn = document.getElementById("regenIdBtn");
-        if (regenBtn) {
-            regenBtn.addEventListener("click", () => {
-                pendingId = OurDateStore.generateOurDateId();
-                if (previewId) previewId.textContent = pendingId;
+        // Live username format & availability check
+        let checkTimer = null;
+        if (regUsername && usernameHint) {
+            regUsername.addEventListener("input", () => {
+                const raw = OurDateStore.cleanUsername(regUsername.value);
+                if (!raw) {
+                    usernameHint.innerHTML = '<span class="text-od-muted">3–20 karakter (huruf kecil, angka, _).</span>';
+                    return;
+                }
+                if (!OurDateStore.isValidUsername(raw)) {
+                    usernameHint.innerHTML = '<span class="text-danger">Hanya huruf kecil, angka, dan underscore (_), 3–20 karakter.</span>';
+                    return;
+                }
+                usernameHint.innerHTML = '<span class="text-od-muted">Memeriksa ketersediaan...</span>';
+                clearTimeout(checkTimer);
+                checkTimer = setTimeout(async () => {
+                    const taken = await OurDateStore.isUsernameTaken(raw);
+                    if (OurDateStore.cleanUsername(regUsername.value) !== raw) return;
+                    usernameHint.innerHTML = taken
+                        ? `<span class="text-danger"><i class="bi bi-x-circle me-1"></i>@${raw} sudah dipakai.</span>`
+                        : `<span class="text-success"><i class="bi bi-check-circle me-1"></i>@${raw} tersedia!</span>`;
+                }, 350);
             });
         }
 
-        guestBtn.addEventListener("click", () => {
-            OurDateStore.loginAsGuest();
-            window.location.href = "index.html";
-        });
+        // Live password strength indicator
+        if (regPassword && pwBar && pwChecklist) {
+            regPassword.addEventListener("input", () => {
+                const res = OurDateStore.validatePasswordStrength(regPassword.value);
+                const pct = res.score * 25;
+                pwBar.style.width = `${pct}%`;
+                pwBar.className = `progress-bar ${res.score <= 1 ? "bg-danger" : res.score <= 3 ? "bg-warning" : "bg-success"}`;
 
-        const loginForm = document.getElementById("loginForm");
+                Object.entries(res.checks).forEach(([key, ok]) => {
+                    const el = pwChecklist.querySelector(`[data-pw="${key}"]`);
+                    if (!el) return;
+                    el.className = ok ? "text-success fw-semibold" : "text-od-muted";
+                    el.querySelector("i").className = `bi bi-${ok ? "check-circle-fill" : "circle"} me-1`;
+                });
+            });
+        }
+
         if (loginForm) {
             loginForm.addEventListener("submit", async (e) => {
                 e.preventDefault();
@@ -1594,20 +1646,26 @@ window.OurDateApp = (function () {
             });
         }
 
-        const registerForm = document.getElementById("registerForm");
         if (registerForm) {
-            registerForm.addEventListener("submit", (e) => {
+            registerForm.addEventListener("submit", async (e) => {
                 e.preventDefault();
                 clearErr();
-                OurDateStore.registerAccount({
-                    id: pendingId,
+                if (regPassword.value !== regPasswordConfirm.value) {
+                    showErr("Konfirmasi kata sandi tidak cocok!");
+                    return;
+                }
+                const res = await OurDateStore.registerAccount({
                     name: document.getElementById("regName").value,
-                    username: document.getElementById("regUsername").value,
+                    username: regUsername.value,
                     gender: document.getElementById("regGender").value,
                     age: document.getElementById("regAge").value,
                     city: document.getElementById("regCity").value,
-                    password: document.getElementById("regPassword").value
+                    password: regPassword.value
                 });
+                if (!res.ok) {
+                    showErr(res.error);
+                    return;
+                }
                 window.location.href = "index.html";
             });
         }
@@ -1619,9 +1677,16 @@ window.OurDateApp = (function () {
 
     document.addEventListener("DOMContentLoaded", function () {
         applyTheme();
+        const page = getActivePage();
+
+        // Auth guard: require logged-in account with password on protected pages
+        if (page !== "login" && window.OurDateStore && !OurDateStore.getSession()) {
+            window.location.href = "login.html";
+            return;
+        }
+
         renderNavigation();
 
-        const page = getActivePage();
         if (page !== "login" && window.OurDateStore) {
             OurDateStore.initPresence();
             OurDateStore.syncUserToFirebase(OurDateStore.getSession());

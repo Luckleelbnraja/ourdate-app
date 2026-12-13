@@ -1,12 +1,10 @@
 /**
- * OurDate v3.1 — Firebase /vc_queue Auto-Match + PeerJS WebRTC + Mutual Love
- * Features:
+ * OurDate v3.1 — Real-User-Only Firebase /vc_queue Auto-Match + PeerJS WebRTC
+ * - NO dummy fallback profiles
  * - Real getUserMedia({ video: { facingMode }, audio: true })
- * - Graceful NotAllowedError / NotFoundError / NotReadableError handling
- * - Switch Camera (front/back) & clean track.stop() on skip/close/unload
+ * - Clean track.stop() on skip, hangup, and page exit
  * - Automatic global matchmaking via Firebase /vc_queue/{ourdateId}
- * - Real-time Mutual Love via /vc_rooms/{roomId}/likes -> auto-unlocks chat.html
- * - Safe fallback to local demo partners when offline or solo testing
+ * - Mutual Love via /vc_rooms/{roomId}/likes -> auto-adds partner to Chat
  */
 window.OurDateVC = (function () {
     let localStream = null;
@@ -16,7 +14,6 @@ window.OurDateVC = (function () {
     let currentPartner = null;
     let myLove = false;
     let partnerLove = false;
-    let loveTimer = null;
     let peer = null;
     let myPeerId = null;
     let activeMediaCall = null;
@@ -24,8 +21,6 @@ window.OurDateVC = (function () {
     let activeRoomId = null;
     let queueListenerRef = null;
     let roomLikesRef = null;
-    let usedIds = [];
-    let isRealMatch = false;
 
     function describeMediaError(err) {
         const name = err && err.name ? err.name : "";
@@ -38,7 +33,7 @@ window.OurDateVC = (function () {
         if (name === "NotReadableError" || name === "TrackStartError") {
             return "Kamera sedang dipakai oleh aplikasi lain. Tutup aplikasi tersebut lalu coba lagi.";
         }
-        return "Kamera tidak tersedia. Menggunakan tampilan avatar sementara.";
+        return "Kamera tidak tersedia.";
     }
 
     function stopStream() {
@@ -87,8 +82,24 @@ window.OurDateVC = (function () {
             btnLove.classList.toggle("active", myLove);
         }
 
+        function setWaitingUI(statusMsg, subMsg) {
+            currentPartner = null;
+            myLove = false;
+            partnerLove = false;
+            mutualOverlay.classList.remove("show");
+            partnerImg.src = "./assets/images/date-logo.png";
+            partnerImg.classList.remove("d-none");
+            if (partnerVideo) {
+                partnerVideo.srcObject = null;
+                partnerVideo.classList.add("d-none");
+            }
+            partnerName.textContent = statusMsg || "Menunggu Partner Asli...";
+            partnerMeta.textContent = subMsg || "Belum ada user lain di antrean /vc_queue";
+            partnerGreeting.textContent = "Klik \"Mulai Cari Partner\" untuk masuk ke antrean Live VC global.";
+            updateLoveBadges();
+        }
+
         function cleanupRoomAndQueue() {
-            if (loveTimer) { clearTimeout(loveTimer); loveTimer = null; }
             if (queueListenerRef) { queueListenerRef.off(); queueListenerRef = null; }
             if (roomLikesRef) { roomLikesRef.off(); roomLikesRef = null; }
             if (activeMediaCall) { activeMediaCall.close(); activeMediaCall = null; }
@@ -97,7 +108,6 @@ window.OurDateVC = (function () {
                 db.ref(`vc_queue/${user.id}`).remove().catch(() => {});
             }
             activeRoomId = null;
-            isRealMatch = false;
             if (partnerVideo) {
                 partnerVideo.srcObject = null;
                 partnerVideo.classList.add("d-none");
@@ -107,22 +117,21 @@ window.OurDateVC = (function () {
 
         function triggerMutualLove() {
             if (!currentPartner) return;
-            const targetId = currentPartner.id || currentPartner.ourDateId;
+            const targetId = currentPartner.id;
 
-            if (isRealMatch) {
-                OurDateStore.registerPeerContact({
-                    id: targetId,
-                    ourDateId: currentPartner.ourDateId || targetId,
-                    name: currentPartner.name || targetId,
-                    photo: currentPartner.photo || "./assets/images/date-logo.png",
-                    status: "online",
-                    statusLabel: "Online (VC Match)"
-                });
-            }
+            OurDateStore.registerPeerContact({
+                id: targetId,
+                ourDateId: targetId,
+                name: currentPartner.name || targetId,
+                photo: currentPartner.photo || "./assets/images/date-logo.png",
+                status: "online",
+                statusLabel: "Online (VC Match)",
+                isRemote: true
+            });
 
             OurDateStore.addMutualMatch(
                 targetId,
-                `Mutual Love dari Live VC! Seru banget tadi ngobrol bareng kamu, ${user.firstName} ❤️`
+                `Mutual Love dari Live VC! Senang banget bisa terhubung, ${user.firstName} ❤️`
             );
             if (window.OurDateApp) OurDateApp.updateNavBadges();
 
@@ -149,38 +158,15 @@ window.OurDateVC = (function () {
             roomLikesRef = db.ref(`vc_rooms/${roomId}/likes`);
             roomLikesRef.on("value", (snap) => {
                 const likes = snap.val() || {};
-                const partnerKey = currentPartner && (currentPartner.ourDateId || currentPartner.id);
                 if (likes[user.id]) myLove = true;
-                if (partnerKey && likes[partnerKey]) partnerLove = true;
+                if (currentPartner && likes[currentPartner.id]) partnerLove = true;
                 updateLoveBadges();
                 if (myLove && partnerLove) triggerMutualLove();
             });
         }
 
-        function pickDemoPartner() {
-            myLove = false;
-            partnerLove = false;
-            isRealMatch = false;
-            mutualOverlay.classList.remove("show");
-
-            const pool = OurDateData.profiles || [];
-            if (pool.length === 0) return;
-
-            let candidates = pool.filter((p) => !usedIds.includes(p.id));
-            if (candidates.length === 0) { usedIds = []; candidates = pool; }
-            currentPartner = candidates[Math.floor(Math.random() * candidates.length)];
-            usedIds.push(currentPartner.id);
-
-            partnerImg.src = currentPartner.photo;
-            partnerName.textContent = `${currentPartner.name}, ${currentPartner.age}`;
-            partnerMeta.textContent = `${currentPartner.city}, ${currentPartner.country} · ${currentPartner.vcMood || "Online"}`;
-            partnerGreeting.textContent = `"${currentPartner.vcGreeting || "Hai! Salam kenal ya!"}"`;
-            updateLoveBadges();
-        }
-
         function enterMatchedRoom(roomId, partnerObj, shouldCall) {
             activeRoomId = roomId;
-            isRealMatch = true;
             myLove = false;
             partnerLove = false;
             mutualOverlay.classList.remove("show");
@@ -189,16 +175,16 @@ window.OurDateVC = (function () {
                 ourDateId: partnerObj.id,
                 name: partnerObj.name || partnerObj.id,
                 age: partnerObj.age || "",
-                city: partnerObj.city || "Indonesia",
+                city: partnerObj.city || "",
                 photo: partnerObj.photo || "./assets/images/date-logo.png",
                 peerId: partnerObj.peerId
             };
 
             partnerImg.src = currentPartner.photo;
             partnerName.textContent = currentPartner.age ? `${currentPartner.name}, ${currentPartner.age}` : currentPartner.name;
-            partnerMeta.textContent = `${currentPartner.id} · Terhubung via Firebase Queue`;
-            partnerGreeting.textContent = `"Terhubung secara langsung dengan ${currentPartner.name}!"`;
-            if (peerStatus) peerStatus.textContent = `Match! (${currentPartner.id})`;
+            partnerMeta.textContent = `${currentPartner.id} · Terhubung via Firebase /vc_queue`;
+            partnerGreeting.textContent = "Keduanya bisa menekan tombol Love ❤️ untuk membuka Chat otomatis.";
+            if (peerStatus) peerStatus.textContent = `Terhubung: ${currentPartner.id}`;
             updateLoveBadges();
             subscribeRoomLikes(roomId);
 
@@ -214,18 +200,16 @@ window.OurDateVC = (function () {
 
         function startFirebaseQueueSearch() {
             cleanupRoomAndQueue();
-            myLove = false;
-            partnerLove = false;
-            mutualOverlay.classList.remove("show");
-            updateLoveBadges();
 
             if (!db) {
-                if (peerStatus) peerStatus.textContent = "Offline — Mode Demo";
-                pickDemoPartner();
+                if (peerStatus) peerStatus.textContent = "Offline";
+                setWaitingUI("Firebase Tidak Terhubung", "Periksa koneksi internet untuk masuk ke antrean Live VC.");
                 return;
             }
 
-            if (peerStatus) peerStatus.textContent = "Mencari partner global...";
+            if (peerStatus) peerStatus.textContent = "Mencari partner di /vc_queue...";
+            setWaitingUI("Mencari Partner...", "Memeriksa antrean global Firebase /vc_queue");
+
             const myEntry = {
                 id: user.id,
                 name: user.name,
@@ -236,8 +220,7 @@ window.OurDateVC = (function () {
                 ts: Date.now()
             };
 
-            const queueRef = db.ref("vc_queue");
-            queueRef.once("value").then((snap) => {
+            db.ref("vc_queue").once("value").then((snap) => {
                 const waiting = snap.val() || {};
                 const others = Object.values(waiting).filter((u) => u && u.id && u.id !== user.id);
 
@@ -258,11 +241,10 @@ window.OurDateVC = (function () {
                     const myRef = db.ref(`vc_queue/${user.id}`);
                     myRef.set(myEntry).catch(() => {});
                     try { myRef.onDisconnect().remove(); } catch (e) {}
-                    if (peerStatus) peerStatus.textContent = `Menunggu di antrean (${user.id})...`;
-                    partnerMeta.textContent = "Menunggu partner lain membuka Live VC...";
-                    partnerGreeting.textContent = `"Kamu sudah masuk antrean global. Tunggu sebentar atau klik Skip untuk demo."`;
 
-                    // Listen for someone creating a room with us
+                    if (peerStatus) peerStatus.textContent = `Di antrean (${user.id})`;
+                    setWaitingUI("Menunggu Partner Asli...", "Buka vc.html di perangkat/tab lain dengan akun berbeda lalu klik Mulai Cari Partner.");
+
                     queueListenerRef = db.ref("vc_rooms").orderByChild("createdAt").startAt(Date.now() - 5000);
                     queueListenerRef.on("child_added", (roomSnap) => {
                         const room = roomSnap.val();
@@ -276,7 +258,7 @@ window.OurDateVC = (function () {
                     });
                 }
             }).catch(() => {
-                pickDemoPartner();
+                setWaitingUI("Gagal Membaca Antrean", "Coba ulangi beberapa saat lagi.");
             });
         }
 
@@ -315,7 +297,7 @@ window.OurDateVC = (function () {
                 myPeerId = `ourdate-vc-${user.id.toLowerCase()}`;
                 peer = new Peer(myPeerId);
                 peer.on("open", () => {
-                    peerStatus.textContent = db ? `Antrean Online Siap (${user.id})` : `P2P Siap (${user.id})`;
+                    peerStatus.textContent = db ? `Antrean Siap (${user.id})` : "Offline";
                 });
                 peer.on("connection", (conn) => {
                     activeDataConn = conn;
@@ -335,10 +317,10 @@ window.OurDateVC = (function () {
                     });
                 });
                 peer.on("error", () => {
-                    if (!activeRoomId) peerStatus.textContent = db ? "Firebase Queue Siap" : "Mode Demo Lokal";
+                    if (!activeRoomId) peerStatus.textContent = db ? "Antrean Siap" : "Offline";
                 });
             } catch (e) {
-                peerStatus.textContent = "Mode Demo Lokal";
+                peerStatus.textContent = "Offline";
             }
         }
 
@@ -370,43 +352,35 @@ window.OurDateVC = (function () {
         }
 
         if (retryCamBtn) retryCamBtn.addEventListener("click", startCamera);
-
-        if (btnStart) {
-            btnStart.addEventListener("click", startFirebaseQueueSearch);
-        }
+        if (btnStart) btnStart.addEventListener("click", startFirebaseQueueSearch);
 
         btnLove.addEventListener("click", () => {
-            if (!currentPartner || myLove) return;
+            if (!currentPartner) {
+                if (window.OurDateApp) OurDateApp.showToast("Belum ada partner terhubung. Klik Mulai Cari Partner dulu.", "warning");
+                return;
+            }
+            if (myLove) return;
             myLove = true;
             updateLoveBadges();
 
-            if (isRealMatch && db && activeRoomId) {
+            if (db && activeRoomId) {
                 db.ref(`vc_rooms/${activeRoomId}/likes/${user.id}`).set(true).catch(() => {});
                 return;
             }
             if (activeDataConn && activeDataConn.open) {
                 activeDataConn.send({ type: "vc_love" });
                 if (partnerLove) triggerMutualLove();
-                return;
             }
-
-            loveTimer = setTimeout(() => {
-                partnerLove = true;
-                updateLoveBadges();
-                triggerMutualLove();
-            }, 1300);
         });
 
         btnNext.addEventListener("click", () => {
-            cleanupRoomAndQueue();
-            pickDemoPartner();
-            if (window.OurDateApp) OurDateApp.showToast("Partner berikutnya ditampilkan.");
+            startFirebaseQueueSearch();
         });
 
         btnContinue.addEventListener("click", startFirebaseQueueSearch);
 
+        setWaitingUI();
         startCamera();
-        pickDemoPartner();
         initPeer();
 
         window.addEventListener("beforeunload", () => {

@@ -204,14 +204,57 @@ window.OurDateApp = (function () {
         updateNavBadges();
     }
 
+    const EMPTY_USERS_MSG = "Belum ada pengguna lain yang terdaftar. Buka di perangkat/tab lain dan daftar akun baru untuk menguji.";
+    let liveFirebaseUsers = [];
+
+    function deterministicOffset(idStr, salt) {
+        let h = salt || 7;
+        const s = String(idStr || "OD-0000");
+        for (let i = 0; i < s.length; i++) h = ((h * 31) + s.charCodeAt(i)) % 1000;
+        return ((h / 1000) - 0.5) * 0.25;
+    }
+
+    function normalizeRemoteUser(u) {
+        const id = String(u.id || u.ourDateId || "").toUpperCase();
+        return {
+            id,
+            ourDateId: id,
+            username: u.username || `@${id.toLowerCase()}`,
+            name: u.name || id,
+            gender: u.gender === "wanita" ? "wanita" : "pria",
+            age: Number(u.age) || 23,
+            city: u.city || "Indonesia",
+            job: u.job || "Member OurDate",
+            bio: u.bio || "Pengguna terdaftar OurDate.",
+            interests: Array.isArray(u.interests) ? u.interests : [],
+            photo: u.avatar || u.photo || "./assets/images/date-logo.png",
+            offsetLat: typeof u.offsetLat === "number" ? u.offsetLat : deterministicOffset(id, 13),
+            offsetLng: typeof u.offsetLng === "number" ? u.offsetLng : deterministicOffset(id, 29),
+            status: "online",
+            statusLabel: "Online",
+            isRemote: true
+        };
+    }
+
+    function getOtherRealUsers() {
+        const me = OurDateStore.getSession();
+        return liveFirebaseUsers.filter((u) => u.id && u.id !== me.id);
+    }
+
     function getAllKnownProfiles() {
         const state = OurDateStore.getState();
-        const extras = Object.values(state.peerContacts || {});
-        return [...(OurDateData.profiles || []), ...extras];
+        const me = OurDateStore.getSession();
+        const map = new Map();
+        liveFirebaseUsers.forEach((u) => { if (u.id && u.id !== me.id) map.set(u.id, u); });
+        Object.values(state.peerContacts || {}).forEach((c) => {
+            if (c && c.id && c.id !== me.id && !map.has(c.id)) map.set(c.id, normalizeRemoteUser(c));
+        });
+        return Array.from(map.values());
     }
 
     function findProfileById(id) {
-        return getAllKnownProfiles().find((p) => p.id === id) || null;
+        if (!id) return null;
+        return getAllKnownProfiles().find((p) => p.id === id || p.ourDateId === String(id).toUpperCase()) || null;
     }
 
     function updateGeoBadge(el, coords) {
@@ -345,7 +388,8 @@ window.OurDateApp = (function () {
             if (radiusLabel) radiusLabel.textContent = maxRadius;
             if (maxAgeLabel) maxAgeLabel.textContent = maxAge;
 
-            const enriched = OurDateData.profiles.map((p) => ({
+            const others = getOtherRealUsers();
+            const enriched = others.map((p) => ({
                 profile: p,
                 distKm: OurDateGeo.getProfileDistance(p, userCoords)
             })).filter(({ profile: p, distKm }) => {
@@ -359,6 +403,19 @@ window.OurDateApp = (function () {
             }).sort((a, b) => a.distKm - b.distKm);
 
             if (countEl) countEl.textContent = `${enriched.length} profil ditemukan`;
+
+            if (others.length === 0) {
+                grid.innerHTML = `
+                    <div class="col-12">
+                        <div class="od-card p-5 text-center">
+                            <i class="bi bi-people fs-1 text-od-muted mb-2 d-block"></i>
+                            <h5 class="fw-bold">Belum Ada Pengguna Lain</h5>
+                            <p class="text-od-muted mb-0">${EMPTY_USERS_MSG}</p>
+                        </div>
+                    </div>
+                `;
+                return;
+            }
 
             if (enriched.length === 0) {
                 grid.innerHTML = `
@@ -464,6 +521,10 @@ window.OurDateApp = (function () {
             el.addEventListener("change", render);
         });
         resetBtn.addEventListener("click", resetFilters);
+        OurDateStore.subscribeUsers((list) => {
+            liveFirebaseUsers = list.map(normalizeRemoteUser);
+            render();
+        });
         render();
     }
 
@@ -499,7 +560,7 @@ window.OurDateApp = (function () {
             OurDateStore.setFilters({ targetGender, maxDistanceKm: maxRadius });
             if (radiusLabel) radiusLabel.textContent = maxRadius;
 
-            return OurDateData.profiles
+            return getOtherRealUsers()
                 .map((p) => ({ profile: p, distKm: OurDateGeo.getProfileDistance(p, userCoords) }))
                 .filter(({ profile: p, distKm }) => {
                     if (targetGender !== "all" && p.gender !== targetGender) return false;
@@ -528,6 +589,18 @@ window.OurDateApp = (function () {
         function renderCard() {
             updateStats();
             const queue = getQueue();
+
+            if (getOtherRealUsers().length === 0) {
+                actionsEl.classList.add("d-none");
+                stackEl.innerHTML = `
+                    <div class="od-card p-5 text-center">
+                        <div class="od-feature-icon mx-auto"><i class="bi bi-people-fill"></i></div>
+                        <h4 class="fw-bold">Belum Ada Pengguna Lain</h4>
+                        <p class="text-od-muted mb-0">${EMPTY_USERS_MSG}</p>
+                    </div>
+                `;
+                return;
+            }
 
             if (queue.length === 0) {
                 actionsEl.classList.add("d-none");
@@ -645,6 +718,10 @@ window.OurDateApp = (function () {
         document.getElementById("btnPass").addEventListener("click", () => triggerSwipe("pass"));
         document.getElementById("btnSuper").addEventListener("click", () => triggerSwipe("super"));
         document.getElementById("btnLike").addEventListener("click", () => triggerSwipe("like"));
+        OurDateStore.subscribeUsers((list) => {
+            liveFirebaseUsers = list.map(normalizeRemoteUser);
+            renderCard();
+        });
         renderCard();
     }
 
@@ -703,21 +780,14 @@ window.OurDateApp = (function () {
         let unsubMessages = null;
         const isFirebaseOnline = !!(window.OurDateStore && OurDateStore.getDb());
 
-        // Fetch Firebase /users for real-time ID/name discovery
+        // Subscribe to real Firebase /users in real time (excluding current user)
         if (isFirebaseOnline) {
-            OurDateStore.fetchFirebaseUsers().then((list) => {
-                remoteUsers = (list || []).filter((u) => u && u.id && u.id !== user.id).map((u) => ({
-                    id: u.id,
-                    ourDateId: u.id,
-                    username: u.username || `@${u.id}`,
-                    name: u.name || u.id,
-                    photo: u.avatar || "./assets/images/date-logo.png",
-                    status: "online",
-                    statusLabel: "Online (Firebase)",
-                    isRemote: true
-                }));
+            OurDateStore.subscribeUsers((list) => {
+                liveFirebaseUsers = list.map(normalizeRemoteUser);
+                remoteUsers = getOtherRealUsers();
                 remoteUsers.forEach((ru) => OurDateStore.registerPeerContact(ru));
                 if (searchInput && searchInput.value.trim()) renderSearch();
+                renderList();
             });
         }
 
@@ -959,14 +1029,13 @@ window.OurDateApp = (function () {
             const q = searchInput.value.trim();
             if (!q) { searchResults.innerHTML = ""; return; }
 
-            const merged = [...OurDateData.profiles];
-            remoteUsers.forEach((ru) => {
-                if (!merged.some((m) => m.ourDateId === ru.ourDateId)) merged.push(ru);
-            });
-            const matches = merged.filter((p) => matchesQuery(p, q));
+            const matches = getOtherRealUsers().filter((p) => matchesQuery(p, q));
 
             if (matches.length === 0) {
-                searchResults.innerHTML = `<div class="small text-od-muted px-2 py-2">Tidak ditemukan pengguna dengan ID/nama "${escapeHtml(searchInput.value)}".</div>`;
+                const msg = getOtherRealUsers().length === 0
+                    ? EMPTY_USERS_MSG
+                    : `Tidak ditemukan pengguna dengan ID/nama "${escapeHtml(searchInput.value)}".`;
+                searchResults.innerHTML = `<div class="small text-od-muted px-2 py-2">${msg}</div>`;
                 return;
             }
 
@@ -1206,7 +1275,7 @@ window.OurDateApp = (function () {
             }
         }
 
-        const emojis = ["😊","😂","❤️","😍","🥰","😘","👋","🔥","✨","☕","🎬","🎵","📚","🌟","🎉","🙌","😄","😉"];
+        const emojis = (OurDateData && OurDateData.emojis) || ["😊","😂","❤️","😍","👋","🔥","✨","☕"];
         emojiPicker.querySelector(".od-emoji-grid").innerHTML = emojis
             .map((e) => `<button type="button" class="od-emoji-btn">${e}</button>`).join("");
         emojiPicker.querySelectorAll(".od-emoji-btn").forEach((btn) => {
@@ -1238,27 +1307,7 @@ window.OurDateApp = (function () {
 
             if (peerConns[activeId] && peerConns[activeId].open) {
                 peerConns[activeId].send({ type: "chat_message", text });
-                return;
             }
-            if (isFirebaseOnline && activeProfile && activeProfile.isRemote) return;
-
-            const replyingTo = activeId;
-            const typingEl = document.createElement("div");
-            typingEl.className = "od-typing";
-            typingEl.innerHTML = "<span></span><span></span><span></span>";
-            msgBox.appendChild(typingEl);
-            msgBox.scrollTop = msgBox.scrollHeight;
-
-            setTimeout(() => {
-                typingEl.remove();
-                const profile = findProfileById(replyingTo);
-                const pool = (profile && profile.replies) || ["Haha seru banget! Cerita lagi dong 😊"];
-                const reply = pool[Math.floor(Math.random() * pool.length)];
-                OurDateStore.receiveReply(replyingTo, reply, activeId !== replyingTo);
-                if (activeId === replyingTo) renderMessages();
-                renderList();
-                updateNavBadges();
-            }, 1200);
         });
 
         if (searchInput) {

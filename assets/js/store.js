@@ -170,6 +170,21 @@ window.OurDateStore = (function () {
         db.ref(`presence/${String(accountId).toUpperCase()}`).remove().catch(() => {});
     }
 
+    function subscribeUsers(onUsers) {
+        const db = getDb();
+        if (!db) {
+            onUsers([]);
+            return () => {};
+        }
+        const ref = db.ref("users");
+        const handler = (snap) => {
+            const val = snap.val() || {};
+            onUsers(Object.values(val).filter((u) => u && u.id));
+        };
+        ref.on("value", handler);
+        return () => ref.off("value", handler);
+    }
+
     function fetchFirebaseUsers() {
         const db = getDb();
         if (!db) return Promise.resolve([]);
@@ -271,26 +286,14 @@ window.OurDateStore = (function () {
                 label: "Manado (Default)",
                 source: "fallback"
             },
-            likedIds: ["putri", "rina"],
+            likedIds: [],
             passedIds: [],
             superLikedIds: [],
-            matches: ["putri", "rina"],
-            incomingRequests: [
-                {
-                    id: "sinta",
-                    name: "Sinta Dewi",
-                    ourDateId: "OD-5519",
-                    photo: "./assets/images/sinta.jpg",
-                    message: "Hai! Boleh kenalan? Aku lihat minat kita sama di musik & kopi 😊",
-                    time: "Baru saja"
-                }
-            ],
+            matches: [],
+            incomingRequests: [],
             outgoingRequests: [],
-            chats: JSON.parse(JSON.stringify(data.initialChats || {})),
-            unreadCounts: {
-                putri: 1,
-                rina: 1
-            },
+            chats: {},
+            unreadCounts: {},
             peerContacts: {},
             filters: {
                 maxDistanceKm: 50,
@@ -710,6 +713,7 @@ window.OurDateStore = (function () {
         fetchPresenceById,
         removePresence,
         fetchFirebaseUsers,
+        subscribeUsers,
         fetchFirebaseUserById,
         sendFirebaseRequest,
         removeFirebaseRequest,

@@ -780,6 +780,8 @@ window.OurDateApp = (function () {
         const params = new URLSearchParams(window.location.search);
         const requestedUser = params.get("user");
         const requestedSearch = params.get("search");
+        const autoAnswerFrom = params.get("answer");
+        const autoAnswerMode = params.get("mode") || "audio";
         let activeId = null;
         let peer = null;
         const peerConns = {};
@@ -889,11 +891,14 @@ window.OurDateApp = (function () {
                         callLocalVideo.classList.remove("d-none");
                     }
                     callMediaStatus.textContent = isVideo ? "Kamera & mikrofon aktif" : "Mikrofon aktif";
+                    callStatus.textContent = isCaller ? "Menghubungi partner..." : "Menyambungkan media...";
                 } else {
                     callMediaStatus.textContent = "Browser tidak mendukung getUserMedia.";
+                    callStatus.textContent = "Media tidak tersedia";
                 }
             } catch (err) {
                 callMediaStatus.textContent = window.OurDateVC ? OurDateVC.describeMediaError(err) : "Izin perangkat ditolak.";
+                callStatus.textContent = "Menunggu izin media";
             }
 
             function attachChatRemoteStream(remoteStream) {
@@ -1384,23 +1389,68 @@ window.OurDateApp = (function () {
                 renderRequests();
             });
 
-            // Incoming native WebRTC Call / VC invite listener
+            // Incoming native WebRTC Call / VC invite listener (works reliably on iOS Safari — no confirm())
             const dbCall = OurDateStore.getDb();
             if (dbCall && user) {
                 const inviteRef = dbCall.ref(`call_invites/${user.id}`);
+                const dismissBanner = () => {
+                    const old = document.getElementById("odIncomingCallBanner");
+                    if (old) old.remove();
+                };
                 const inviteHandler = (snap) => {
                     const inv = snap.val();
-                    if (!inv || !inv.fromId || inv.fromId === user.id || activeMediaCall) return;
+                    if (!inv || !inv.fromId || inv.fromId === user.id || activeMediaCall) {
+                        dismissBanner();
+                        return;
+                    }
+                    dismissBanner();
                     const label = inv.mode === "video" ? "Video Call (VC)" : "Voice Call";
-                    if (confirm(`${inv.fromName || inv.fromId} memanggil kamu (${label}). Terima panggilan?`)) {
+                    const banner = document.createElement("div");
+                    banner.id = "odIncomingCallBanner";
+                    banner.className = "od-incoming-call-banner";
+                    banner.innerHTML = `
+                        <div class="d-flex align-items-center gap-2 overflow-hidden">
+                            <span class="rounded-circle bg-danger d-inline-flex align-items-center justify-content-center flex-shrink-0" style="width:40px;height:40px;">
+                                <i class="bi bi-${inv.mode === "video" ? "camera-video-fill" : "telephone-fill"}"></i>
+                            </span>
+                            <div class="overflow-hidden">
+                                <div class="fw-bold text-truncate">${escapeHtml(inv.fromName || inv.fromId)}</div>
+                                <div class="small text-white-50">${label} masuk...</div>
+                            </div>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                            <button type="button" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold" id="odAcceptCallBtn">Terima</button>
+                            <button type="button" class="btn btn-sm btn-danger rounded-pill px-3 fw-semibold" id="odRejectCallBtn">Tolak</button>
+                        </div>
+                    `;
+                    document.body.appendChild(banner);
+                    document.getElementById("odAcceptCallBtn").onclick = () => {
+                        dismissBanner();
                         activeId = inv.fromId;
                         startInChatCall(inv.mode || "audio", inv);
-                    } else {
+                    };
+                    document.getElementById("odRejectCallBtn").onclick = () => {
+                        dismissBanner();
                         inviteRef.remove().catch(() => {});
-                    }
+                    };
                 };
                 inviteRef.on("value", inviteHandler);
-                window.addEventListener("beforeunload", () => inviteRef.off("value", inviteHandler));
+                window.addEventListener("beforeunload", () => {
+                    dismissBanner();
+                    inviteRef.off("value", inviteHandler);
+                });
+            }
+
+            // Auto-answer if redirected from another page banner
+            if (autoAnswerFrom) {
+                activeId = autoAnswerFrom;
+                setTimeout(() => {
+                    startInChatCall(autoAnswerMode, {
+                        fromId: autoAnswerFrom,
+                        fromName: (findProfileById(autoAnswerFrom) || {}).name || autoAnswerFrom,
+                        mode: autoAnswerMode
+                    });
+                }, 200);
             }
         }
 
@@ -1753,8 +1803,47 @@ window.OurDateApp = (function () {
         renderNavigation();
 
         if (page !== "login" && window.OurDateStore) {
+            const curUser = OurDateStore.getSession();
             OurDateStore.initPresence();
-            OurDateStore.syncUserToFirebase(OurDateStore.getSession());
+            OurDateStore.syncUserToFirebase(curUser);
+
+            // Global incoming call banner on NON-chat pages (redirect to chat.html to answer)
+            if (page !== "chat" && curUser) {
+                const gDb = OurDateStore.getDb();
+                if (gDb) {
+                    const gInviteRef = gDb.ref(`call_invites/${curUser.id}`);
+                    gInviteRef.on("value", (snap) => {
+                        const existing = document.getElementById("odIncomingCallBanner");
+                        if (existing) existing.remove();
+                        const inv = snap.val();
+                        if (!inv || !inv.fromId || inv.fromId === curUser.id) return;
+                        const label = inv.mode === "video" ? "Video Call (VC)" : "Voice Call";
+                        const banner = document.createElement("div");
+                        banner.id = "odIncomingCallBanner";
+                        banner.className = "od-incoming-call-banner";
+                        banner.innerHTML = `
+                            <div class="d-flex align-items-center gap-2 overflow-hidden">
+                                <span class="rounded-circle bg-danger d-inline-flex align-items-center justify-content-center flex-shrink-0" style="width:40px;height:40px;">
+                                    <i class="bi bi-${inv.mode === "video" ? "camera-video-fill" : "telephone-fill"}"></i>
+                                </span>
+                                <div class="overflow-hidden">
+                                    <div class="fw-bold text-truncate">${escapeHtml(inv.fromName || inv.fromId)}</div>
+                                    <div class="small text-white-50">${label} masuk...</div>
+                                </div>
+                            </div>
+                            <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                                <a href="chat.html?answer=${encodeURIComponent(inv.fromId)}&mode=${encodeURIComponent(inv.mode || "audio")}" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold">Terima</a>
+                                <button type="button" class="btn btn-sm btn-danger rounded-pill px-3 fw-semibold" id="odGlobalRejectBtn">Tolak</button>
+                            </div>
+                        `;
+                        document.body.appendChild(banner);
+                        document.getElementById("odGlobalRejectBtn").onclick = () => {
+                            banner.remove();
+                            gInviteRef.remove().catch(() => {});
+                        };
+                    });
+                }
+            }
         }
         if (page === "index") initIndexPage();
         if (page === "explore") initExplorePage();

@@ -10,24 +10,27 @@ window.OurDateVC = (function () {
     const PEER_OPTIONS = {
         config: {
             iceServers: [
+                { urls: "stun:stun.relay.metered.ca:80" },
                 { urls: "stun:stun.l.google.com:19302" },
-                { urls: "stun:stun1.l.google.com:19302" },
-                { urls: "stun:stun2.l.google.com:19302" },
-                { urls: "stun:stun.services.mozilla.com" },
                 {
-                    urls: "turn:openrelay.metered.ca:80",
-                    username: "openrelayproject",
-                    credential: "openrelayproject"
+                    urls: "turn:global.relay.metered.ca:80",
+                    username: "e8de3f7f2871653a617a2099",
+                    credential: "KL+1rRDikujNj667"
                 },
                 {
-                    urls: "turn:openrelay.metered.ca:443",
-                    username: "openrelayproject",
-                    credential: "openrelayproject"
+                    urls: "turn:global.relay.metered.ca:80?transport=tcp",
+                    username: "e8de3f7f2871653a617a2099",
+                    credential: "KL+1rRDikujNj667"
                 },
                 {
-                    urls: "turn:openrelay.metered.ca:443?transport=tcp",
-                    username: "openrelayproject",
-                    credential: "openrelayproject"
+                    urls: "turn:global.relay.metered.ca:443",
+                    username: "e8de3f7f2871653a617a2099",
+                    credential: "KL+1rRDikujNj667"
+                },
+                {
+                    urls: "turns:global.relay.metered.ca:443?transport=tcp",
+                    username: "e8de3f7f2871653a617a2099",
+                    credential: "KL+1rRDikujNj667"
                 }
             ]
         }

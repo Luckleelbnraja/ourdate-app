@@ -1323,3 +1323,41 @@ body[data-page="chat"] .od-chat-messages::-webkit-scrollbar-thumb {
         min-height: 380px;
     }
 }
+
+/* ------------------------------------------------------------
+   Incoming Call Floating Banner (works on iOS Safari & all pages)
+   ------------------------------------------------------------ */
+.od-incoming-call-banner {
+    position: fixed;
+    top: 1rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2000;
+    width: min(94vw, 420px);
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    color: #ffffff;
+    border-radius: 18px;
+    padding: 0.9rem 1rem;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    border: 1px solid rgba(255, 77, 109, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    animation: odSlideDown 0.25s ease-out;
+}
+
+@keyframes odSlideDown {
+    from { opacity: 0; transform: translate(-50%, -20px); }
+    to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+@media (max-width: 575.98px) {
+    .od-call-local-pip {
+        width: 92px;
+        height: 68px;
+        top: 10px;
+        right: 10px;
+        bottom: auto;
+    }
+}

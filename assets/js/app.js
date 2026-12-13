@@ -1148,23 +1148,27 @@ window.OurDateApp = (function () {
                     callStatus.textContent = "Menjawab panggilan...";
                 }
 
-                activeMediaCall = OurDateVC.createFirebaseCall({
-                    db,
-                    signalPath,
-                    localStream,
-                    isCaller,
-                    onRemoteStream: (remoteStream) => {
-                        attachChatRemoteStream(remoteStream);
-                        startCallTimer();
-                    },
-                    onState: (txt) => {
-                        callStatus.textContent = txt;
-                        if (txt.includes("Terhubung Live")) startCallTimer();
-                    }
-                });
-
                 if (!isCaller) {
                     startCallTimer();
+                }
+
+                try {
+                    activeMediaCall = OurDateVC.createFirebaseCall({
+                        db,
+                        signalPath,
+                        localStream,
+                        isCaller,
+                        onRemoteStream: (remoteStream) => {
+                            attachChatRemoteStream(remoteStream);
+                            startCallTimer();
+                        },
+                        onState: (txt) => {
+                            callStatus.textContent = txt;
+                            if (txt.includes("Terhubung Live")) startCallTimer();
+                        }
+                    });
+                } catch (rtcErr) {
+                    callStatus.textContent = `RTC Err: ${rtcErr && rtcErr.message ? rtcErr.message : rtcErr}`;
                 }
             }
         }

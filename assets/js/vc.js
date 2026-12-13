@@ -151,14 +151,15 @@ window.OurDateVC = (function () {
                         const offer = snap.val();
                         if (!offer || closed || pc.currentRemoteDescription) return;
                         try {
+                            if (onState) onState("Offer diterima, membuat jawaban...");
                             await pc.setRemoteDescription(new RTCSessionDescription(offer));
                             await flushPendingCandidates();
                             const answer = await pc.createAnswer();
                             await pc.setLocalDescription(answer);
-                            await answerRef.set({ type: answer.type, sdp: answer.sdp });
+                            await answerRef.set({ type: answer.type, sdp: answer.sdp, ts: Date.now() });
                             if (onState) onState("Menyambungkan media...");
                         } catch (e) {
-                            if (onState) onState("Gagal menjawab panggilan");
+                            if (onState) onState(`Gagal jawab: ${e && e.message ? e.message : e}`);
                         }
                     };
                     offerRef.on("value", offerHandler);

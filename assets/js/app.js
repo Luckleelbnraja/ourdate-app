@@ -39,6 +39,103 @@ window.OurDateApp = (function () {
             .replace(/'/g, "&#39;");
     }
 
+    let ringtoneTimer = null;
+
+    function stopIncomingRingtone() {
+        if (ringtoneTimer) {
+            clearInterval(ringtoneTimer);
+            ringtoneTimer = null;
+        }
+        if (navigator.vibrate) {
+            try { navigator.vibrate(0); } catch (e) {}
+        }
+    }
+
+    function playIncomingRingtone() {
+        stopIncomingRingtone();
+        const beep = () => {
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = "sine";
+                osc.frequency.setValueAtTime(660, ctx.currentTime);
+                osc.frequency.setValueAtTime(880, ctx.currentTime + 0.18);
+                gain.gain.setValueAtTime(0.06, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.46);
+                setTimeout(() => ctx.close().catch(() => {}), 550);
+            } catch (e) {}
+            if (navigator.vibrate) {
+                try { navigator.vibrate([220, 120, 220]); } catch (e) {}
+            }
+        };
+        beep();
+        ringtoneTimer = setInterval(beep, 1800);
+    }
+
+    function dismissIncomingCallPopup() {
+        stopIncomingRingtone();
+        const old = document.getElementById("odIncomingCallBackdrop");
+        if (old) old.remove();
+        const oldBanner = document.getElementById("odIncomingCallBanner");
+        if (oldBanner) oldBanner.remove();
+    }
+
+    function showIncomingCallPopup(inv, handlers) {
+        dismissIncomingCallPopup();
+        const isVideo = inv.mode === "video";
+        const label = isVideo ? "Video Call (VC) masuk..." : "Telepon suara masuk...";
+        const profile = findProfileById(inv.fromId) || {};
+        const avatar = inv.fromPhoto || profile.photo || "./assets/images/date-logo.png";
+        const displayName = inv.fromName || profile.name || inv.fromId;
+        const displayUser = inv.fromUsername || profile.username || `@${inv.fromId}`;
+
+        const backdrop = document.createElement("div");
+        backdrop.id = "odIncomingCallBackdrop";
+        backdrop.className = "od-incoming-backdrop";
+        backdrop.innerHTML = `
+            <div class="od-incoming-modal" role="dialog" aria-modal="true">
+                <span class="badge rounded-pill bg-danger mb-3 px-3 py-2">
+                    <i class="bi bi-${isVideo ? "camera-video-fill" : "telephone-fill"} me-1"></i> ${label}
+                </span>
+                <img src="${avatar}" alt="${escapeHtml(displayName)}" class="od-incoming-avatar">
+                <h4 class="fw-bold mb-1">${escapeHtml(displayName)}</h4>
+                <div class="small text-white-50">${escapeHtml(displayUser)}</div>
+                <div class="od-incoming-actions">
+                    <div class="d-flex flex-column align-items-center gap-1">
+                        <button type="button" class="od-incoming-btn reject" id="odPopupRejectBtn" title="Tolak">
+                            <i class="bi bi-telephone-x-fill"></i>
+                        </button>
+                        <small class="text-white-50">Tolak</small>
+                    </div>
+                    <div class="d-flex flex-column align-items-center gap-1">
+                        <button type="button" class="od-incoming-btn accept" id="odPopupAcceptBtn" title="Terima">
+                            <i class="bi bi-${isVideo ? "camera-video-fill" : "telephone-fill"}"></i>
+                        </button>
+                        <small class="text-white-50">Terima</small>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(backdrop);
+        playIncomingRingtone();
+
+        document.getElementById("odPopupAcceptBtn").onclick = () => {
+            dismissIncomingCallPopup();
+            if (handlers && handlers.onAccept) handlers.onAccept();
+        };
+        document.getElementById("odPopupRejectBtn").onclick = () => {
+            dismissIncomingCallPopup();
+            if (handlers && handlers.onReject) handlers.onReject();
+        };
+    }
+
     function showToast(message, type = "primary") {
         let container = document.getElementById("odToastContainer");
         if (!container) {
@@ -767,6 +864,87 @@ window.OurDateApp = (function () {
         const voiceCallBtn = document.getElementById("chatVoiceCallBtn");
         const videoCallBtn = document.getElementById("chatVideoCallBtn");
         const deleteChatBtn = document.getElementById("chatDeleteBtn");
+        const backBtn = document.getElementById("chatBackBtn");
+        const selectModeBtn = document.getElementById("chatSelectModeBtn");
+        const selectionBar = document.getElementById("chatSelectionBar");
+        const selectedCountEl = document.getElementById("chatSelectedCount");
+        const cancelSelectBtn = document.getElementById("chatCancelSelectBtn");
+        const deleteSelectedBtn = document.getElementById("chatDeleteSelectedBtn");
+        let selectMode = false;
+        let selectedIndices = new Set();
+
+        function updateSelectionUI() {
+            if (msgBox) msgBox.classList.toggle("od-select-mode", selectMode);
+            if (selectionBar) selectionBar.classList.toggle("show", selectMode);
+            if (selectedCountEl) selectedCountEl.textContent = `${selectedIndices.size} dipilih`;
+            if (selectModeBtn) selectModeBtn.classList.toggle("text-od-primary", selectMode);
+        }
+
+        function exitSelectMode() {
+            selectMode = false;
+            selectedIndices.clear();
+            updateSelectionUI();
+            if (msgBox) {
+                msgBox.querySelectorAll(".od-chat-bubble-row.selected").forEach((r) => r.classList.remove("selected"));
+            }
+        }
+
+        function openMobileChatRoom() {
+            if (window.innerWidth < 992) {
+                document.body.classList.add("chat-room-open");
+            }
+        }
+
+        if (backBtn) {
+            backBtn.addEventListener("click", () => {
+                exitSelectMode();
+                document.body.classList.remove("chat-room-open");
+            });
+        }
+        if (selectModeBtn) {
+            selectModeBtn.addEventListener("click", () => {
+                selectMode = !selectMode;
+                if (!selectMode) selectedIndices.clear();
+                updateSelectionUI();
+            });
+        }
+        if (cancelSelectBtn) {
+            cancelSelectBtn.addEventListener("click", exitSelectMode);
+        }
+        if (deleteSelectedBtn) {
+            deleteSelectedBtn.addEventListener("click", () => {
+                if (selectedIndices.size === 0) {
+                    showToast("Pilih minimal 1 pesan untuk dihapus.", "warning");
+                    return;
+                }
+                if (!confirm(`Hapus ${selectedIndices.size} pesan terpilih?`)) return;
+                const st = OurDateStore.getState();
+                const current = st.chats[activeId] || [];
+                const fbKeysToDelete = [];
+                const remaining = [];
+                current.forEach((m, idx) => {
+                    if (selectedIndices.has(idx)) {
+                        if (m.fbKey) fbKeysToDelete.push(m.fbKey);
+                    } else {
+                        remaining.push(m);
+                    }
+                });
+                st.chats[activeId] = remaining;
+                OurDateStore.saveState(st);
+
+                const activeProf = findProfileById(activeId);
+                if (isFirebaseOnline && activeProf && activeProf.ourDateId && fbKeysToDelete.length > 0) {
+                    const pairId = OurDateStore.getPairId(user.id, activeProf.ourDateId);
+                    OurDateStore.deleteFirebaseMessages(pairId, fbKeysToDelete);
+                }
+
+                const count = selectedIndices.size;
+                exitSelectMode();
+                renderMessages(true);
+                renderList();
+                showToast(`${count} pesan berhasil dihapus.`, "success");
+            });
+        }
         const callModalEl = document.getElementById("inChatCallModal");
         const callTitle = document.getElementById("callModalTitle");
         const callStatus = document.getElementById("callStatusText");
@@ -1219,10 +1397,12 @@ window.OurDateApp = (function () {
             listEl.querySelectorAll("[data-chat-id]").forEach((btn) => {
                 btn.addEventListener("click", () => {
                     activeId = btn.dataset.chatId;
+                    exitSelectMode();
                     OurDateStore.markChatRead(activeId);
                     updateNavBadges();
                     renderList();
                     renderMessages();
+                    openMobileChatRoom();
                 });
             });
         }
@@ -1234,6 +1414,7 @@ window.OurDateApp = (function () {
             unsubMessages = OurDateStore.subscribeMessages(pairId, (fbMsgs) => {
                 if (!fbMsgs || fbMsgs.length === 0) return;
                 const mapped = fbMsgs.map((m) => ({
+                    fbKey: m.fbKey || null,
                     sender: m.senderId === user.id ? "me" : "them",
                     text: m.text,
                     time: m.time || "",
@@ -1271,13 +1452,37 @@ window.OurDateApp = (function () {
                 `;
                 return;
             }
-            msgBox.innerHTML = thread.map((m) => `
-                <div class="od-chat-bubble ${m.sender === "me" ? "sent" : "received"}">
-                    ${escapeHtml(m.text)}
-                    <span class="od-bubble-meta">${escapeHtml(m.time)} ${m.sender === "me" ? '<i class="bi bi-check2-all ms-1"></i>' : ""}</span>
-                </div>
-            `).join("");
-            msgBox.scrollTop = msgBox.scrollHeight;
+            msgBox.innerHTML = thread.map((m, idx) => {
+                const isMe = m.sender === "me";
+                const isSelected = selectedIndices.has(idx);
+                return `
+                    <div class="od-chat-bubble-row ${isMe ? "me" : "them"} ${isSelected ? "selected" : ""}" data-msg-idx="${idx}">
+                        ${isMe ? '<span class="od-msg-check"><i class="bi bi-check"></i></span>' : ""}
+                        <div class="od-chat-bubble ${isMe ? "sent" : "received"}">
+                            ${escapeHtml(m.text)}
+                            <span class="od-bubble-meta">${escapeHtml(m.time)} ${isMe ? '<i class="bi bi-check2-all ms-1"></i>' : ""}</span>
+                        </div>
+                        ${!isMe ? '<span class="od-msg-check"><i class="bi bi-check"></i></span>' : ""}
+                    </div>
+                `;
+            }).join("");
+
+            msgBox.querySelectorAll("[data-msg-idx]").forEach((row) => {
+                row.addEventListener("click", () => {
+                    if (!selectMode) return;
+                    const idx = Number(row.dataset.msgIdx);
+                    if (selectedIndices.has(idx)) {
+                        selectedIndices.delete(idx);
+                        row.classList.remove("selected");
+                    } else {
+                        selectedIndices.add(idx);
+                        row.classList.add("selected");
+                    }
+                    updateSelectionUI();
+                });
+            });
+            updateSelectionUI();
+            if (!selectMode) msgBox.scrollTop = msgBox.scrollHeight;
         }
 
         function wirePeerConnection(conn) {
@@ -1405,54 +1610,29 @@ window.OurDateApp = (function () {
                 renderRequests();
             });
 
-            // Incoming native WebRTC Call / VC invite listener (works reliably on iOS Safari — no confirm())
+            // Incoming native WebRTC Call / VC pop-up listener (works on iOS Safari, Android, Desktop)
             const dbCall = OurDateStore.getDb();
             if (dbCall && user) {
                 const inviteRef = dbCall.ref(`call_invites/${OurDateStore.cleanUsernameKey(user.id)}`);
-                const dismissBanner = () => {
-                    const old = document.getElementById("odIncomingCallBanner");
-                    if (old) old.remove();
-                };
                 const inviteHandler = (snap) => {
                     const inv = snap.val();
                     if (!inv || !inv.fromId || inv.fromId === user.id || activeMediaCall) {
-                        dismissBanner();
+                        dismissIncomingCallPopup();
                         return;
                     }
-                    dismissBanner();
-                    const label = inv.mode === "video" ? "Video Call (VC)" : "Voice Call";
-                    const banner = document.createElement("div");
-                    banner.id = "odIncomingCallBanner";
-                    banner.className = "od-incoming-call-banner";
-                    banner.innerHTML = `
-                        <div class="d-flex align-items-center gap-2 overflow-hidden">
-                            <span class="rounded-circle bg-danger d-inline-flex align-items-center justify-content-center flex-shrink-0" style="width:40px;height:40px;">
-                                <i class="bi bi-${inv.mode === "video" ? "camera-video-fill" : "telephone-fill"}"></i>
-                            </span>
-                            <div class="overflow-hidden">
-                                <div class="fw-bold text-truncate">${escapeHtml(inv.fromName || inv.fromId)}</div>
-                                <div class="small text-white-50">${label} masuk...</div>
-                            </div>
-                        </div>
-                        <div class="d-flex align-items-center gap-2 flex-shrink-0">
-                            <button type="button" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold" id="odAcceptCallBtn">Terima</button>
-                            <button type="button" class="btn btn-sm btn-danger rounded-pill px-3 fw-semibold" id="odRejectCallBtn">Tolak</button>
-                        </div>
-                    `;
-                    document.body.appendChild(banner);
-                    document.getElementById("odAcceptCallBtn").onclick = () => {
-                        dismissBanner();
-                        activeId = inv.fromId;
-                        startInChatCall(inv.mode || "audio", inv);
-                    };
-                    document.getElementById("odRejectCallBtn").onclick = () => {
-                        dismissBanner();
-                        inviteRef.remove().catch(() => {});
-                    };
+                    showIncomingCallPopup(inv, {
+                        onAccept: () => {
+                            activeId = inv.fromId;
+                            startInChatCall(inv.mode || "audio", inv);
+                        },
+                        onReject: () => {
+                            inviteRef.remove().catch(() => {});
+                        }
+                    });
                 };
                 inviteRef.on("value", inviteHandler);
                 window.addEventListener("beforeunload", () => {
-                    dismissBanner();
+                    dismissIncomingCallPopup();
                     inviteRef.off("value", inviteHandler);
                 });
             }
@@ -1477,6 +1657,7 @@ window.OurDateApp = (function () {
             updateNavBadges();
             renderList();
             renderMessages();
+            if (requestedUser || autoAnswerFrom) openMobileChatRoom();
         }
         initPeerJS();
 
@@ -1823,40 +2004,25 @@ window.OurDateApp = (function () {
             OurDateStore.initPresence();
             OurDateStore.syncUserToFirebase(curUser);
 
-            // Global incoming call banner on NON-chat pages (redirect to chat.html to answer)
+            // Global incoming call pop-up on NON-chat pages (redirects to chat.html to answer)
             if (page !== "chat" && curUser) {
                 const gDb = OurDateStore.getDb();
                 if (gDb) {
                     const gInviteRef = gDb.ref(`call_invites/${OurDateStore.cleanUsernameKey(curUser.id)}`);
                     gInviteRef.on("value", (snap) => {
-                        const existing = document.getElementById("odIncomingCallBanner");
-                        if (existing) existing.remove();
                         const inv = snap.val();
-                        if (!inv || !inv.fromId || inv.fromId === curUser.id) return;
-                        const label = inv.mode === "video" ? "Video Call (VC)" : "Voice Call";
-                        const banner = document.createElement("div");
-                        banner.id = "odIncomingCallBanner";
-                        banner.className = "od-incoming-call-banner";
-                        banner.innerHTML = `
-                            <div class="d-flex align-items-center gap-2 overflow-hidden">
-                                <span class="rounded-circle bg-danger d-inline-flex align-items-center justify-content-center flex-shrink-0" style="width:40px;height:40px;">
-                                    <i class="bi bi-${inv.mode === "video" ? "camera-video-fill" : "telephone-fill"}"></i>
-                                </span>
-                                <div class="overflow-hidden">
-                                    <div class="fw-bold text-truncate">${escapeHtml(inv.fromName || inv.fromId)}</div>
-                                    <div class="small text-white-50">${label} masuk...</div>
-                                </div>
-                            </div>
-                            <div class="d-flex align-items-center gap-2 flex-shrink-0">
-                                <a href="chat.html?answer=${encodeURIComponent(inv.fromId)}&mode=${encodeURIComponent(inv.mode || "audio")}" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold">Terima</a>
-                                <button type="button" class="btn btn-sm btn-danger rounded-pill px-3 fw-semibold" id="odGlobalRejectBtn">Tolak</button>
-                            </div>
-                        `;
-                        document.body.appendChild(banner);
-                        document.getElementById("odGlobalRejectBtn").onclick = () => {
-                            banner.remove();
-                            gInviteRef.remove().catch(() => {});
-                        };
+                        if (!inv || !inv.fromId || inv.fromId === curUser.id) {
+                            dismissIncomingCallPopup();
+                            return;
+                        }
+                        showIncomingCallPopup(inv, {
+                            onAccept: () => {
+                                window.location.href = `chat.html?answer=${encodeURIComponent(inv.fromId)}&mode=${encodeURIComponent(inv.mode || "audio")}`;
+                            },
+                            onReject: () => {
+                                gInviteRef.remove().catch(() => {});
+                            }
+                        });
                     });
                 }
             }

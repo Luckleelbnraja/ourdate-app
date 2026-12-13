@@ -19,7 +19,7 @@
         <main class="od-main">
             <div class="container-fluid px-0">
                 <!-- User Username + Single Unified Search Bar -->
-                <section class="od-card p-3 mb-3">
+                <section class="od-card p-3 mb-3" id="chatTopSearchCard">
                     <div class="row g-3 align-items-center">
                         <div class="col-md-4 d-flex flex-wrap align-items-center gap-2">
                             <span class="small text-od-muted fw-semibold">Username:</span>
@@ -82,7 +82,11 @@
                     <section class="col-lg-8 h-100">
                         <div class="od-card od-chat-panel">
                             <div class="d-flex align-items-center justify-content-between p-3 border-bottom gap-2">
-                                <div class="d-flex align-items-center gap-3 overflow-hidden">
+                                <div class="d-flex align-items-center gap-2 overflow-hidden">
+                                    <button type="button" class="btn btn-sm od-badge-neutral border-0 rounded-circle align-items-center justify-content-center flex-shrink-0"
+                                        id="chatBackBtn" style="width:36px;height:36px;" title="Kembali">
+                                        <i class="bi bi-arrow-left fs-5"></i>
+                                    </button>
                                     <img src="./assets/images/date-logo.png" id="chatActiveAvatar" alt="Avatar"
                                         class="rounded-circle object-fit-cover flex-shrink-0"
                                         style="width:44px;height:44px;">
@@ -108,9 +112,25 @@
                                         <span class="d-none d-sm-inline">VC</span>
                                     </button>
                                     <button type="button"
+                                        class="btn btn-sm od-badge-neutral border-0 rounded-pill d-inline-flex align-items-center gap-1"
+                                        id="chatSelectModeBtn" title="Pilih & Hapus Pesan">
+                                        <i class="bi bi-check2-square"></i>
+                                    </button>
+                                    <button type="button"
                                         class="btn btn-sm btn-outline-danger od-pill d-inline-flex align-items-center gap-1"
-                                        id="chatDeleteBtn" title="Hapus Chat">
+                                        id="chatDeleteBtn" title="Hapus Semua Chat">
                                         <i class="bi bi-trash3-fill"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Multi-select Delete Bar -->
+                            <div class="od-chat-select-bar" id="chatSelectionBar">
+                                <span class="fw-semibold text-od-primary" id="chatSelectedCount">0 dipilih</span>
+                                <div class="d-flex align-items-center gap-2">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill py-0 px-3" id="chatCancelSelectBtn">Batal</button>
+                                    <button type="button" class="btn btn-sm btn-danger rounded-pill py-0 px-3" id="chatDeleteSelectedBtn">
+                                        <i class="bi bi-trash3-fill me-1"></i> Hapus Terpilih
                                     </button>
                                 </div>
                             </div>

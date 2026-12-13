@@ -287,11 +287,23 @@ window.OurDateStore = (function () {
         const ref = db.ref(`chats/${pairId}/messages`).limitToLast(100);
         const handler = (snap) => {
             const val = snap.val() || {};
-            const list = Object.values(val).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+            const list = Object.entries(val)
+                .map(([fbKey, msg]) => Object.assign({}, msg, { fbKey }))
+                .sort((a, b) => (a.ts || 0) - (b.ts || 0));
             onMessages(list);
         };
         ref.on("value", handler);
         return () => ref.off("value", handler);
+    }
+
+    function deleteFirebaseMessages(pairId, fbKeys) {
+        const db = getDb();
+        if (!db || !pairId || !Array.isArray(fbKeys)) return;
+        const updates = {};
+        fbKeys.forEach((k) => { if (k) updates[k] = null; });
+        if (Object.keys(updates).length > 0) {
+            db.ref(`chats/${pairId}/messages`).update(updates).catch(() => {});
+        }
     }
 
     function logout() {
@@ -767,6 +779,7 @@ window.OurDateStore = (function () {
         subscribeRequests,
         sendFirebaseMessage,
         subscribeMessages,
+        deleteFirebaseMessages,
         getState,
         saveState,
         setFilters,

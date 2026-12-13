@@ -124,7 +124,6 @@ window.OurDateVC = (function () {
             try {
                 if (isCaller) {
                     if (onState) onState("Membuat koneksi WebRTC...");
-                    await rootRef.remove().catch(() => {});
                     const offer = await pc.createOffer({
                         offerToReceiveAudio: true,
                         offerToReceiveVideo: true

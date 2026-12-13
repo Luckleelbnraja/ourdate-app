@@ -1107,42 +1107,72 @@ window.OurDateApp = (function () {
                 callStatus.textContent = "Terhubung Live (Audio & Video)";
             }
 
+            // Ensure any previous timer is cleared
+            if (callTimerId) {
+                clearInterval(callTimerId);
+                callTimerId = null;
+            }
+            callSeconds = 0;
+            if (callTimerEl) callTimerEl.textContent = "00:00";
+
+            function startCallTimer() {
+                if (callTimerId) return;
+                callTimerId = setInterval(() => {
+                    callSeconds += 1;
+                    if (callTimerEl) callTimerEl.textContent = formatDuration(callSeconds);
+                }, 1000);
+            }
+
             const db = OurDateStore.getDb();
             if (db && window.OurDateVC && OurDateVC.createFirebaseCall && profile.ourDateId) {
                 const myKey = OurDateStore.cleanUsernameKey(user.id);
                 const targetKey = OurDateStore.cleanUsernameKey(profile.ourDateId);
                 const pairId = OurDateStore.getPairId(myKey, targetKey);
+                const signalPath = `calls/${pairId}`;
+
                 if (isCaller) {
                     lastCalleeKey = targetKey;
-                    db.ref(`call_invites/${targetKey}`).set({
-                        fromId: myKey,
-                        fromName: user.name,
-                        fromUsername: user.username,
-                        mode,
-                        pairId,
-                        ts: Date.now()
-                    }).catch(() => {});
-                    callStatus.textContent = `Memanggil ${profile.name}...`;
+                    // Clear stale signaling BEFORE creating offer and BEFORE notifying callee
+                    await db.ref(signalPath).remove().catch(() => {});
                 } else {
                     lastCalleeKey = null;
-                    db.ref(`call_invites/${myKey}`).remove().catch(() => {});
+                    await db.ref(`call_invites/${myKey}`).remove().catch(() => {});
                 }
+
                 activeMediaCall = OurDateVC.createFirebaseCall({
                     db,
-                    signalPath: `calls/${pairId}`,
+                    signalPath,
                     localStream,
                     isCaller,
-                    onRemoteStream: attachChatRemoteStream,
-                    onState: (txt) => { callStatus.textContent = txt; }
+                    onRemoteStream: (remoteStream) => {
+                        attachChatRemoteStream(remoteStream);
+                        startCallTimer();
+                    },
+                    onState: (txt) => {
+                        callStatus.textContent = txt;
+                        if (txt.includes("Terhubung Live")) startCallTimer();
+                    }
                 });
-            }
 
-            callSeconds = 0;
-            callTimerEl.textContent = "00:00";
-            callTimerId = setInterval(() => {
-                callSeconds += 1;
-                callTimerEl.textContent = formatDuration(callSeconds);
-            }, 1000);
+                if (isCaller) {
+                    // Wait briefly for offer to be written so callee answers immediately on tap
+                    setTimeout(() => {
+                        if (!activeMediaCall) return;
+                        db.ref(`call_invites/${targetKey}`).set({
+                            fromId: myKey,
+                            fromName: user.name,
+                            fromUsername: user.username,
+                            fromPhoto: (user.avatar && user.avatar.length < 200000) ? user.avatar : "./assets/images/date-logo.png",
+                            mode,
+                            pairId,
+                            ts: Date.now()
+                        }).catch(() => {});
+                        callStatus.textContent = `Memanggil ${profile.name}...`;
+                    }, 300);
+                } else {
+                    startCallTimer();
+                }
+            }
         }
 
         if (voiceCallBtn) voiceCallBtn.addEventListener("click", () => startInChatCall("audio"));

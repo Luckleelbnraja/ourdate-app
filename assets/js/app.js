@@ -221,11 +221,12 @@ window.OurDateApp = (function () {
     }
 
     function normalizeRemoteUser(u) {
-        const id = String(u.id || u.ourDateId || "").toUpperCase();
+        const rawUser = OurDateStore.cleanUsername(u.username || u.id || u.ourDateId || "");
+        const id = OurDateStore.cleanUsernameKey(rawUser || u.id || u.ourDateId || "");
         return {
             id,
             ourDateId: id,
-            username: u.username || `@${id.toLowerCase()}`,
+            username: rawUser ? `@${rawUser}` : `@${id}`,
             name: u.name || id,
             gender: u.gender === "wanita" ? "wanita" : "pria",
             age: Number(u.age) || 23,
@@ -260,7 +261,11 @@ window.OurDateApp = (function () {
 
     function findProfileById(id) {
         if (!id) return null;
-        return getAllKnownProfiles().find((p) => p.id === id || p.ourDateId === String(id).toUpperCase()) || null;
+        const key = OurDateStore.cleanUsernameKey(id);
+        return getAllKnownProfiles().find((p) =>
+            OurDateStore.cleanUsernameKey(p.id) === key ||
+            OurDateStore.cleanUsernameKey(p.ourDateId) === key
+        ) || null;
     }
 
     function updateGeoBadge(el, coords) {
@@ -804,6 +809,7 @@ window.OurDateApp = (function () {
         // Active call state
         let callStream = null;
         let activeMediaCall = null;
+        let lastCalleeKey = null;
         let callTimerId = null;
         let callSeconds = 0;
         let callMicOn = true;
@@ -834,7 +840,11 @@ window.OurDateApp = (function () {
             }
             const db = OurDateStore.getDb();
             if (db && user) {
-                db.ref(`call_invites/${user.id}`).remove().catch(() => {});
+                db.ref(`call_invites/${OurDateStore.cleanUsernameKey(user.id)}`).remove().catch(() => {});
+                if (lastCalleeKey) {
+                    db.ref(`call_invites/${lastCalleeKey}`).remove().catch(() => {});
+                    lastCalleeKey = null;
+                }
             }
             if (callLocalVideo) { callLocalVideo.srcObject = null; callLocalVideo.classList.add("d-none"); }
             if (callRemoteVideo) { callRemoteVideo.srcObject = null; callRemoteVideo.classList.add("d-none"); }
@@ -921,17 +931,23 @@ window.OurDateApp = (function () {
 
             const db = OurDateStore.getDb();
             if (db && window.OurDateVC && OurDateVC.createFirebaseCall && profile.ourDateId) {
-                const pairId = OurDateStore.getPairId(user.id, profile.ourDateId);
+                const myKey = OurDateStore.cleanUsernameKey(user.id);
+                const targetKey = OurDateStore.cleanUsernameKey(profile.ourDateId);
+                const pairId = OurDateStore.getPairId(myKey, targetKey);
                 if (isCaller) {
-                    db.ref(`call_invites/${profile.ourDateId}`).set({
-                        fromId: user.id,
+                    lastCalleeKey = targetKey;
+                    db.ref(`call_invites/${targetKey}`).set({
+                        fromId: myKey,
                         fromName: user.name,
+                        fromUsername: user.username,
                         mode,
                         pairId,
                         ts: Date.now()
                     }).catch(() => {});
+                    callStatus.textContent = `Memanggil ${profile.name}...`;
                 } else {
-                    db.ref(`call_invites/${user.id}`).remove().catch(() => {});
+                    lastCalleeKey = null;
+                    db.ref(`call_invites/${myKey}`).remove().catch(() => {});
                 }
                 activeMediaCall = OurDateVC.createFirebaseCall({
                     db,
@@ -1392,7 +1408,7 @@ window.OurDateApp = (function () {
             // Incoming native WebRTC Call / VC invite listener (works reliably on iOS Safari — no confirm())
             const dbCall = OurDateStore.getDb();
             if (dbCall && user) {
-                const inviteRef = dbCall.ref(`call_invites/${user.id}`);
+                const inviteRef = dbCall.ref(`call_invites/${OurDateStore.cleanUsernameKey(user.id)}`);
                 const dismissBanner = () => {
                     const old = document.getElementById("odIncomingCallBanner");
                     if (old) old.remove();
@@ -1811,7 +1827,7 @@ window.OurDateApp = (function () {
             if (page !== "chat" && curUser) {
                 const gDb = OurDateStore.getDb();
                 if (gDb) {
-                    const gInviteRef = gDb.ref(`call_invites/${curUser.id}`);
+                    const gInviteRef = gDb.ref(`call_invites/${OurDateStore.cleanUsernameKey(curUser.id)}`);
                     gInviteRef.on("value", (snap) => {
                         const existing = document.getElementById("odIncomingCallBanner");
                         if (existing) existing.remove();

@@ -1,9 +1,9 @@
 /**
- * OurDate v3.1 — Real-User-Only Firebase /vc_queue Auto-Match + PeerJS WebRTC
- * - NO dummy fallback profiles
- * - Real getUserMedia({ video: { facingMode }, audio: true })
- * - Clean track.stop() on skip, hangup, and page exit
- * - Automatic global matchmaking via Firebase /vc_queue/{ourdateId}
+ * OurDate v3.2 — Native WebRTC + Firebase RTDB Signaling (Zero PeerJS Dependency!)
+ * - Exports OurDateVC.createFirebaseCall() for BOTH Live VC (vc.html) and In-Chat Call/VC (chat.html)
+ * - Uses native RTCPeerConnection + STUN/TURN ICE servers + Firebase RTDB SDP/ICE exchange
+ * - Real getUserMedia({ video: { facingMode }, audio: { echoCancellation, noiseSuppression } })
+ * - Clean track.stop() on skip, hangup, modal close, and page unload
  * - Mutual Love via /vc_rooms/{roomId}/likes -> auto-adds partner to Chat
  */
 window.OurDateVC = (function () {
@@ -33,6 +33,154 @@ window.OurDateVC = (function () {
         }
     };
 
+    /**
+     * Native WebRTC session signaled directly via Firebase Realtime Database.
+     */
+    function createFirebaseCall({ db, signalPath, localStream, isCaller, onRemoteStream, onState, onClose }) {
+        if (!db || !signalPath || !window.RTCPeerConnection) {
+            if (onState) onState("WebRTC/Firebase tidak tersedia");
+            return { close: () => {} };
+        }
+
+        const rootRef = db.ref(signalPath);
+        const offerRef = rootRef.child("offer");
+        const answerRef = rootRef.child("answer");
+        const myCandRef = rootRef.child(isCaller ? "callerCandidates" : "calleeCandidates");
+        const remoteCandRef = rootRef.child(isCaller ? "calleeCandidates" : "callerCandidates");
+
+        let closed = false;
+        const pc = new RTCPeerConnection(PEER_OPTIONS.config);
+        const remoteStream = new MediaStream();
+        const pendingCandidates = [];
+
+        if (localStream) {
+            localStream.getTracks().forEach((track) => {
+                pc.addTrack(track, localStream);
+            });
+        }
+
+        pc.ontrack = (event) => {
+            if (event.streams && event.streams[0]) {
+                event.streams[0].getTracks().forEach((t) => {
+                    if (!remoteStream.getTracks().some((ex) => ex.id === t.id)) {
+                        remoteStream.addTrack(t);
+                    }
+                });
+            } else if (event.track) {
+                if (!remoteStream.getTracks().some((ex) => ex.id === event.track.id)) {
+                    remoteStream.addTrack(event.track);
+                }
+            }
+            if (onRemoteStream) onRemoteStream(remoteStream);
+        };
+
+        pc.onicecandidate = (event) => {
+            if (event.candidate && !closed) {
+                myCandRef.push(event.candidate.toJSON()).catch(() => {});
+            }
+        };
+
+        pc.oniceconnectionstatechange = () => {
+            const st = pc.iceConnectionState;
+            if (st === "connected" || st === "completed") {
+                if (onState) onState("Terhubung Live (Video & Suara Aktif)");
+            } else if (st === "checking") {
+                if (onState) onState("Menyambungkan jaringan...");
+            } else if (st === "disconnected") {
+                if (onState) onState("Koneksi sempat terputus...");
+            } else if (st === "failed") {
+                if (onState) onState("Koneksi gagal (jaringan NAT ketat). Coba ulangi.");
+            }
+        };
+
+        async function flushPendingCandidates() {
+            while (pendingCandidates.length > 0) {
+                const c = pendingCandidates.shift();
+                try {
+                    await pc.addIceCandidate(new RTCIceCandidate(c));
+                } catch (e) {}
+            }
+        }
+
+        const candHandler = (snap) => {
+            const c = snap.val();
+            if (!c || closed) return;
+            if (pc.remoteDescription && pc.remoteDescription.type) {
+                pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+            } else {
+                pendingCandidates.push(c);
+            }
+        };
+
+        remoteCandRef.on("child_added", candHandler);
+
+        let offerHandler = null;
+        let answerHandler = null;
+
+        async function start() {
+            try {
+                if (isCaller) {
+                    if (onState) onState("Membuat koneksi WebRTC...");
+                    await rootRef.remove().catch(() => {});
+                    const offer = await pc.createOffer({
+                        offerToReceiveAudio: true,
+                        offerToReceiveVideo: true
+                    });
+                    await pc.setLocalDescription(offer);
+                    await offerRef.set({ type: offer.type, sdp: offer.sdp });
+                    if (onState) onState("Menunggu partner menjawab...");
+
+                    answerHandler = async (snap) => {
+                        const ans = snap.val();
+                        if (!ans || closed || pc.currentRemoteDescription) return;
+                        try {
+                            await pc.setRemoteDescription(new RTCSessionDescription(ans));
+                            await flushPendingCandidates();
+                        } catch (e) {}
+                    };
+                    answerRef.on("value", answerHandler);
+                } else {
+                    if (onState) onState("Menunggu sinyal dari partner...");
+                    offerHandler = async (snap) => {
+                        const offer = snap.val();
+                        if (!offer || closed || pc.currentRemoteDescription) return;
+                        try {
+                            await pc.setRemoteDescription(new RTCSessionDescription(offer));
+                            await flushPendingCandidates();
+                            const answer = await pc.createAnswer();
+                            await pc.setLocalDescription(answer);
+                            await answerRef.set({ type: answer.type, sdp: answer.sdp });
+                            if (onState) onState("Menyambungkan media...");
+                        } catch (e) {
+                            if (onState) onState("Gagal menjawab panggilan");
+                        }
+                    };
+                    offerRef.on("value", offerHandler);
+                }
+            } catch (err) {
+                if (onState) onState("Gagal memulai WebRTC");
+            }
+        }
+
+        start();
+
+        function close(cleanRemote) {
+            if (closed) return;
+            closed = true;
+            try { remoteCandRef.off("child_added", candHandler); } catch (e) {}
+            try { if (offerHandler) offerRef.off("value", offerHandler); } catch (e) {}
+            try { if (answerHandler) answerRef.off("value", answerHandler); } catch (e) {}
+            try { pc.close(); } catch (e) {}
+            if (cleanRemote) {
+                rootRef.remove().catch(() => {});
+            }
+            if (onClose) onClose();
+        }
+
+        return { pc, close };
+    }
+
+    // ---- Live VC Page (vc.html) ----
     let localStream = null;
     let micEnabled = true;
     let camEnabled = true;
@@ -40,12 +188,8 @@ window.OurDateVC = (function () {
     let currentPartner = null;
     let myLove = false;
     let partnerLove = false;
-    let peer = null;
-    let peerReadyPromise = null;
     let cameraReadyPromise = null;
-    let myPeerId = null;
-    let activeMediaCall = null;
-    let activeDataConn = null;
+    let activeRtcSession = null;
     let activeRoomId = null;
     let queueListenerRef = null;
     let roomLikesRef = null;
@@ -100,6 +244,10 @@ window.OurDateVC = (function () {
         const user = OurDateStore.getSession();
         const db = OurDateStore.getDb();
 
+        if (peerStatus) {
+            peerStatus.textContent = db ? `Siap (${user.username})` : "Offline";
+        }
+
         function updateLoveBadges() {
             myLoveBadge.className = `vc-love-pill ${myLove ? "active" : ""}`;
             myLoveBadge.innerHTML = `<i class="bi bi-heart${myLove ? "-fill" : ""} me-1"></i> Kamu ${myLove ? "❤️" : ""}`;
@@ -130,8 +278,7 @@ window.OurDateVC = (function () {
         function cleanupRoomAndQueue() {
             if (queueListenerRef) { queueListenerRef.off(); queueListenerRef = null; }
             if (roomLikesRef) { roomLikesRef.off(); roomLikesRef = null; }
-            if (activeMediaCall) { activeMediaCall.close(); activeMediaCall = null; }
-            if (activeDataConn) { activeDataConn.close(); activeDataConn = null; }
+            if (activeRtcSession) { activeRtcSession.close(true); activeRtcSession = null; }
             if (db && user.id) {
                 db.ref(`vc_queue/${user.id}`).remove().catch(() => {});
             }
@@ -150,6 +297,7 @@ window.OurDateVC = (function () {
             OurDateStore.registerPeerContact({
                 id: targetId,
                 ourDateId: targetId,
+                username: currentPartner.username || `@${targetId}`,
                 name: currentPartner.name || targetId,
                 photo: currentPartner.photo || "./assets/images/date-logo.png",
                 status: "online",
@@ -169,7 +317,7 @@ window.OurDateVC = (function () {
             if (window.OurDateApp) OurDateApp.showToast(`Mutual Love dengan ${currentPartner.name}! Terhubung di Chat.`, "success");
         }
 
-        function attachRemoteStream(remoteStream, label) {
+        function attachRemoteStream(remoteStream) {
             if (!partnerVideo || !remoteStream) return;
             partnerVideo.srcObject = remoteStream;
             partnerVideo.muted = false;
@@ -177,42 +325,11 @@ window.OurDateVC = (function () {
             partnerVideo.setAttribute("playsinline", "true");
             partnerVideo.classList.remove("d-none");
             partnerImg.classList.add("d-none");
-            const playPromise = partnerVideo.play();
-            if (playPromise && typeof playPromise.catch === "function") {
-                playPromise.catch(() => {
-                    if (window.OurDateApp) OurDateApp.showToast("Ketuk layar video partner untuk memutar suara.", "warning");
+            const p = partnerVideo.play();
+            if (p && typeof p.catch === "function") {
+                p.catch(() => {
+                    if (window.OurDateApp) OurDateApp.showToast("Ketuk video partner untuk memutar suara.", "warning");
                 });
-            }
-            if (label) {
-                partnerName.textContent = label;
-                partnerMeta.textContent = "Terhubung Live WebRTC (Video & Suara Aktif)";
-            }
-        }
-
-        function monitorMediaCall(call, label) {
-            if (!call) return;
-            call.on("stream", (remoteStream) => {
-                attachRemoteStream(remoteStream, label);
-            });
-            call.on("error", () => {
-                if (peerStatus) peerStatus.textContent = "Koneksi media terputus";
-            });
-            call.on("close", () => {
-                if (partnerVideo) {
-                    partnerVideo.srcObject = null;
-                    partnerVideo.classList.add("d-none");
-                }
-                partnerImg.classList.remove("d-none");
-            });
-            if (call.peerConnection) {
-                call.peerConnection.oniceconnectionstatechange = () => {
-                    const st = call.peerConnection.iceConnectionState;
-                    if (st === "connected" || st === "completed") {
-                        if (peerStatus) peerStatus.textContent = `Live Media (${label || "OK"})`;
-                    } else if (st === "failed" || st === "disconnected") {
-                        if (peerStatus) peerStatus.textContent = "Jaringan WebRTC terputus — coba Skip/Next";
-                    }
-                };
             }
         }
 
@@ -229,7 +346,7 @@ window.OurDateVC = (function () {
             });
         }
 
-        async function enterMatchedRoom(roomId, partnerObj, shouldCall) {
+        async function enterMatchedRoom(roomId, partnerObj, isCaller) {
             activeRoomId = roomId;
             myLove = false;
             partnerLove = false;
@@ -237,30 +354,38 @@ window.OurDateVC = (function () {
             currentPartner = {
                 id: partnerObj.id,
                 ourDateId: partnerObj.id,
+                username: partnerObj.username || `@${partnerObj.id}`,
                 name: partnerObj.name || partnerObj.id,
                 age: partnerObj.age || "",
                 city: partnerObj.city || "",
-                photo: partnerObj.photo || "./assets/images/date-logo.png",
-                peerId: partnerObj.peerId
+                photo: partnerObj.photo || "./assets/images/date-logo.png"
             };
 
             partnerImg.src = currentPartner.photo;
             partnerName.textContent = currentPartner.age ? `${currentPartner.name}, ${currentPartner.age}` : currentPartner.name;
-            partnerMeta.textContent = `${currentPartner.id} · Menghubungkan video & suara...`;
-            partnerGreeting.textContent = "Keduanya bisa menekan tombol Love ❤️ untuk membuka Chat otomatis.";
-            if (peerStatus) peerStatus.textContent = `Menghubungkan: ${currentPartner.id}`;
+            partnerMeta.textContent = `${currentPartner.username} · Menyambungkan video & suara...`;
+            partnerGreeting.textContent = "Tekan Love ❤️ bersama untuk membuka Chat otomatis.";
+            if (peerStatus) peerStatus.textContent = `Menyambung: ${currentPartner.username}`;
             updateLoveBadges();
             subscribeRoomLikes(roomId);
 
-            // Wait for local camera + peer open so stream never gets sent as undefined
             if (cameraReadyPromise) await cameraReadyPromise;
             if (!localStream) await startCamera();
-            if (peerReadyPromise) await peerReadyPromise;
 
-            if (shouldCall && peer && currentPartner.peerId && localStream) {
-                activeMediaCall = peer.call(currentPartner.peerId, localStream);
-                monitorMediaCall(activeMediaCall, currentPartner.name);
-            }
+            activeRtcSession = createFirebaseCall({
+                db,
+                signalPath: `vc_rooms/${roomId}/signal`,
+                localStream,
+                isCaller,
+                onRemoteStream: (stream) => {
+                    attachRemoteStream(stream);
+                    partnerMeta.textContent = `${currentPartner.username} · Video & Suara Live`;
+                },
+                onState: (txt) => {
+                    if (peerStatus) peerStatus.textContent = txt;
+                    partnerMeta.textContent = `${currentPartner.username} · ${txt}`;
+                }
+            });
         }
 
         function startFirebaseQueueSearch() {
@@ -272,16 +397,16 @@ window.OurDateVC = (function () {
                 return;
             }
 
-            if (peerStatus) peerStatus.textContent = "Mencari partner di /vc_queue...";
+            if (peerStatus) peerStatus.textContent = "Mencari partner...";
             setWaitingUI("Mencari Partner...", "Memeriksa antrean global Firebase /vc_queue");
 
             const myEntry = {
                 id: user.id,
+                username: user.username,
                 name: user.name,
                 age: user.age,
                 city: user.city,
                 photo: (user.avatar && user.avatar.length < 200000) ? user.avatar : "./assets/images/date-logo.png",
-                peerId: myPeerId || `ourdate-vc-${user.id.toLowerCase()}`,
                 ts: Date.now()
             };
 
@@ -307,7 +432,7 @@ window.OurDateVC = (function () {
                     myRef.set(myEntry).catch(() => {});
                     try { myRef.onDisconnect().remove(); } catch (e) {}
 
-                    if (peerStatus) peerStatus.textContent = `Di antrean (${user.id})`;
+                    if (peerStatus) peerStatus.textContent = `Di antrean (${user.username})`;
                     setWaitingUI("Menunggu Partner Asli...", "Buka vc.html di perangkat/tab lain dengan akun berbeda lalu klik Mulai Cari Partner.");
 
                     queueListenerRef = db.ref("vc_rooms").orderByChild("createdAt").startAt(Date.now() - 5000);
@@ -362,44 +487,6 @@ window.OurDateVC = (function () {
             return cameraReadyPromise;
         }
 
-        function initPeer() {
-            if (!window.Peer || !peerStatus) return;
-            peerReadyPromise = new Promise((resolve) => {
-                try {
-                    myPeerId = `ourdate-vc-${user.id.toLowerCase()}`;
-                    peer = new Peer(myPeerId, PEER_OPTIONS);
-                    peer.on("open", () => {
-                        peerStatus.textContent = db ? `Antrean Siap (${user.username})` : "Offline";
-                        resolve();
-                    });
-                    peer.on("connection", (conn) => {
-                        activeDataConn = conn;
-                        conn.on("data", (payload) => {
-                            if (payload && payload.type === "vc_love") {
-                                partnerLove = true;
-                                updateLoveBadges();
-                                if (myLove) triggerMutualLove();
-                            }
-                        });
-                    });
-                    peer.on("call", async (call) => {
-                        activeMediaCall = call;
-                        if (cameraReadyPromise) await cameraReadyPromise;
-                        if (!localStream) await startCamera();
-                        call.answer(localStream || undefined);
-                        monitorMediaCall(call, currentPartner ? currentPartner.name : call.peer.replace("ourdate-vc-", ""));
-                    });
-                    peer.on("error", () => {
-                        if (!activeRoomId) peerStatus.textContent = db ? "Antrean Siap" : "Offline";
-                        resolve();
-                    });
-                } catch (e) {
-                    peerStatus.textContent = "Offline";
-                    resolve();
-                }
-            });
-        }
-
         btnMic.addEventListener("click", () => {
             micEnabled = !micEnabled;
             if (localStream) localStream.getAudioTracks().forEach((t) => { t.enabled = micEnabled; });
@@ -441,33 +528,24 @@ window.OurDateVC = (function () {
 
             if (db && activeRoomId) {
                 db.ref(`vc_rooms/${activeRoomId}/likes/${user.id}`).set(true).catch(() => {});
-                return;
-            }
-            if (activeDataConn && activeDataConn.open) {
-                activeDataConn.send({ type: "vc_love" });
-                if (partnerLove) triggerMutualLove();
             }
         });
 
-        btnNext.addEventListener("click", () => {
-            startFirebaseQueueSearch();
-        });
-
+        btnNext.addEventListener("click", startFirebaseQueueSearch);
         btnContinue.addEventListener("click", startFirebaseQueueSearch);
 
         setWaitingUI();
         startCamera();
-        initPeer();
 
         window.addEventListener("beforeunload", () => {
             cleanupRoomAndQueue();
             stopStream();
-            if (peer) peer.destroy();
         });
     }
 
     return {
         PEER_OPTIONS,
+        createFirebaseCall,
         initPage,
         describeMediaError,
         stopStream

@@ -761,6 +761,7 @@ window.OurDateApp = (function () {
         // In-Chat Call & VC elements
         const voiceCallBtn = document.getElementById("chatVoiceCallBtn");
         const videoCallBtn = document.getElementById("chatVideoCallBtn");
+        const deleteChatBtn = document.getElementById("chatDeleteBtn");
         const callModalEl = document.getElementById("inChatCallModal");
         const callTitle = document.getElementById("callModalTitle");
         const callStatus = document.getElementById("callStatusText");
@@ -826,8 +827,12 @@ window.OurDateApp = (function () {
                 callStream = null;
             }
             if (activeMediaCall) {
-                activeMediaCall.close();
+                if (typeof activeMediaCall.close === "function") activeMediaCall.close(true);
                 activeMediaCall = null;
+            }
+            const db = OurDateStore.getDb();
+            if (db && user) {
+                db.ref(`call_invites/${user.id}`).remove().catch(() => {});
             }
             if (callLocalVideo) { callLocalVideo.srcObject = null; callLocalVideo.classList.add("d-none"); }
             if (callRemoteVideo) { callRemoteVideo.srcObject = null; callRemoteVideo.classList.add("d-none"); }
@@ -839,9 +844,18 @@ window.OurDateApp = (function () {
             if (modal) modal.hide();
         }
 
-        async function startInChatCall(mode, incomingCall) {
-            const profile = findProfileById(activeId) || { name: "Teman OurDate", photo: "./assets/images/date-logo.png" };
+        async function startInChatCall(mode, incomingInvite) {
+            const profile = incomingInvite
+                ? (findProfileById(incomingInvite.fromId) || { id: incomingInvite.fromId, ourDateId: incomingInvite.fromId, name: incomingInvite.fromName || incomingInvite.fromId, photo: "./assets/images/date-logo.png" })
+                : findProfileById(activeId);
+
+            if (!profile) {
+                showToast("Pilih teman chat terlebih dahulu.", "warning");
+                return;
+            }
+
             const isVideo = mode === "video";
+            const isCaller = !incomingInvite;
             callMicOn = true;
             callCamOn = true;
             callMicToggle.classList.remove("muted");
@@ -851,7 +865,7 @@ window.OurDateApp = (function () {
             callCamToggle.innerHTML = '<i class="bi bi-camera-video-fill"></i>';
 
             callTitle.textContent = isVideo ? "Video Call (VC)" : "Voice Call";
-            callStatus.textContent = incomingCall ? "Panggilan masuk terhubung" : "Mengakses perangkat media...";
+            callStatus.textContent = incomingInvite ? "Menerima panggilan..." : "Mengakses perangkat media...";
             callPartnerAvatar.src = profile.photo || "./assets/images/date-logo.png";
             callPartnerName.textContent = profile.name;
             callAudioView.classList.remove("d-none");
@@ -874,14 +888,12 @@ window.OurDateApp = (function () {
                         callLocalVideo.play().catch(() => {});
                         callLocalVideo.classList.remove("d-none");
                     }
-                    callMediaStatus.textContent = isVideo ? "Kamera & mikrofon aktif" : "Mikrofon aktif (suara jernih)";
-                    callStatus.textContent = "Terhubung";
+                    callMediaStatus.textContent = isVideo ? "Kamera & mikrofon aktif" : "Mikrofon aktif";
                 } else {
                     callMediaStatus.textContent = "Browser tidak mendukung getUserMedia.";
                 }
             } catch (err) {
                 callMediaStatus.textContent = window.OurDateVC ? OurDateVC.describeMediaError(err) : "Izin perangkat ditolak.";
-                callStatus.textContent = "Mode Simulasi";
             }
 
             function attachChatRemoteStream(remoteStream) {
@@ -899,30 +911,31 @@ window.OurDateApp = (function () {
                     callRemoteAudio.volume = 1;
                     callRemoteAudio.play().catch(() => {});
                 }
-                callStatus.textContent = "Terhubung Live";
+                callStatus.textContent = "Terhubung Live (Audio & Video)";
             }
 
-            // PeerJS real audio/video call if connected
-            if (incomingCall) {
-                activeMediaCall = incomingCall;
-                incomingCall.answer(callStream || undefined);
-                incomingCall.on("stream", attachChatRemoteStream);
-            } else if (peer && callStream) {
-                let targetPeerId = (activeId && activeId.startsWith("ourdate-")) ? activeId : null;
-                const activeProf = findProfileById(activeId);
-                if (!targetPeerId && activeProf && activeProf.ourDateId && isFirebaseOnline) {
-                    const pres = await OurDateStore.fetchPresenceById(activeProf.ourDateId);
-                    if (pres && pres.peerId) {
-                        targetPeerId = pres.peerId;
-                        callStatus.textContent = `Memanggil ${activeProf.name} (${activeProf.username})...`;
-                    }
+            const db = OurDateStore.getDb();
+            if (db && window.OurDateVC && OurDateVC.createFirebaseCall && profile.ourDateId) {
+                const pairId = OurDateStore.getPairId(user.id, profile.ourDateId);
+                if (isCaller) {
+                    db.ref(`call_invites/${profile.ourDateId}`).set({
+                        fromId: user.id,
+                        fromName: user.name,
+                        mode,
+                        pairId,
+                        ts: Date.now()
+                    }).catch(() => {});
+                } else {
+                    db.ref(`call_invites/${user.id}`).remove().catch(() => {});
                 }
-                if (targetPeerId) {
-                    activeMediaCall = peer.call(targetPeerId, callStream, { metadata: { mode } });
-                    if (activeMediaCall) {
-                        activeMediaCall.on("stream", attachChatRemoteStream);
-                    }
-                }
+                activeMediaCall = OurDateVC.createFirebaseCall({
+                    db,
+                    signalPath: `calls/${pairId}`,
+                    localStream,
+                    isCaller,
+                    onRemoteStream: attachChatRemoteStream,
+                    onState: (txt) => { callStatus.textContent = txt; }
+                });
             }
 
             callSeconds = 0;
@@ -935,6 +948,30 @@ window.OurDateApp = (function () {
 
         if (voiceCallBtn) voiceCallBtn.addEventListener("click", () => startInChatCall("audio"));
         if (videoCallBtn) videoCallBtn.addEventListener("click", () => startInChatCall("video"));
+        if (deleteChatBtn) {
+            deleteChatBtn.addEventListener("click", () => {
+                const profile = findProfileById(activeId);
+                if (!profile) {
+                    showToast("Pilih obrolan yang ingin dihapus.", "warning");
+                    return;
+                }
+                if (!confirm(`Hapus seluruh riwayat chat dengan ${profile.name}?`)) return;
+                const st = OurDateStore.getState();
+                st.chats[activeId] = [];
+                st.unreadCounts[activeId] = 0;
+                OurDateStore.saveState(st);
+
+                const db = OurDateStore.getDb();
+                if (db && profile.ourDateId) {
+                    const pairId = OurDateStore.getPairId(user.id, profile.ourDateId);
+                    db.ref(`chats/${pairId}/messages`).remove().catch(() => {});
+                }
+                renderMessages(true);
+                renderList();
+                updateNavBadges();
+                showToast(`Riwayat chat dengan ${profile.name} dihapus.`, "success");
+            });
+        }
         if (callHangupBtn) callHangupBtn.addEventListener("click", endInChatCall);
         if (callModalEl) callModalEl.addEventListener("hidden.bs.modal", () => {
             if (callStream || callTimerId || activeMediaCall) endInChatCall();
@@ -1346,6 +1383,25 @@ window.OurDateApp = (function () {
                 updateNavBadges();
                 renderRequests();
             });
+
+            // Incoming native WebRTC Call / VC invite listener
+            const dbCall = OurDateStore.getDb();
+            if (dbCall && user) {
+                const inviteRef = dbCall.ref(`call_invites/${user.id}`);
+                const inviteHandler = (snap) => {
+                    const inv = snap.val();
+                    if (!inv || !inv.fromId || inv.fromId === user.id || activeMediaCall) return;
+                    const label = inv.mode === "video" ? "Video Call (VC)" : "Voice Call";
+                    if (confirm(`${inv.fromName || inv.fromId} memanggil kamu (${label}). Terima panggilan?`)) {
+                        activeId = inv.fromId;
+                        startInChatCall(inv.mode || "audio", inv);
+                    } else {
+                        inviteRef.remove().catch(() => {});
+                    }
+                };
+                inviteRef.on("value", inviteHandler);
+                window.addEventListener("beforeunload", () => inviteRef.off("value", inviteHandler));
+            }
         }
 
         renderRequests();

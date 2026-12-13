@@ -124,12 +124,16 @@ window.OurDateVC = (function () {
             try {
                 if (isCaller) {
                     if (onState) onState("Membuat koneksi WebRTC...");
+                    // Clear stale answer & candidates only (non-blocking) before overwriting offer
+                    answerRef.remove().catch(() => {});
+                    rootRef.child("callerCandidates").remove().catch(() => {});
+                    rootRef.child("calleeCandidates").remove().catch(() => {});
                     const offer = await pc.createOffer({
                         offerToReceiveAudio: true,
                         offerToReceiveVideo: true
                     });
                     await pc.setLocalDescription(offer);
-                    await offerRef.set({ type: offer.type, sdp: offer.sdp });
+                    await offerRef.set({ type: offer.type, sdp: offer.sdp, ts: Date.now() });
                     if (onState) onState("Menunggu partner menjawab...");
 
                     answerHandler = async (snap) => {

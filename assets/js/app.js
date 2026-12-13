@@ -1132,11 +1132,20 @@ window.OurDateApp = (function () {
 
                 if (isCaller) {
                     lastCalleeKey = targetKey;
-                    // Clear stale signaling BEFORE creating offer and BEFORE notifying callee
-                    await db.ref(signalPath).remove().catch(() => {});
+                    // Send pop-up invite IMMEDIATELY (non-blocking, lightweight payload)
+                    db.ref(`call_invites/${targetKey}`).set({
+                        fromId: myKey,
+                        fromName: user.name,
+                        fromUsername: user.username,
+                        mode,
+                        pairId,
+                        ts: Date.now()
+                    }).catch(() => {});
+                    callStatus.textContent = `Memanggil ${profile.name}...`;
                 } else {
                     lastCalleeKey = null;
-                    await db.ref(`call_invites/${myKey}`).remove().catch(() => {});
+                    db.ref(`call_invites/${myKey}`).remove().catch(() => {});
+                    callStatus.textContent = "Menjawab panggilan...";
                 }
 
                 activeMediaCall = OurDateVC.createFirebaseCall({
@@ -1154,22 +1163,7 @@ window.OurDateApp = (function () {
                     }
                 });
 
-                if (isCaller) {
-                    // Wait briefly for offer to be written so callee answers immediately on tap
-                    setTimeout(() => {
-                        if (!activeMediaCall) return;
-                        db.ref(`call_invites/${targetKey}`).set({
-                            fromId: myKey,
-                            fromName: user.name,
-                            fromUsername: user.username,
-                            fromPhoto: (user.avatar && user.avatar.length < 200000) ? user.avatar : "./assets/images/date-logo.png",
-                            mode,
-                            pairId,
-                            ts: Date.now()
-                        }).catch(() => {});
-                        callStatus.textContent = `Memanggil ${profile.name}...`;
-                    }, 300);
-                } else {
+                if (!isCaller) {
                     startCallTimer();
                 }
             }

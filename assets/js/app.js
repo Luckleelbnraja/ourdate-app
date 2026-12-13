@@ -864,11 +864,14 @@ window.OurDateApp = (function () {
             try {
                 if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
                     callStream = await navigator.mediaDevices.getUserMedia({
-                        audio: true,
+                        audio: { echoCancellation: true, noiseSuppression: true },
                         video: isVideo
                     });
                     if (isVideo) {
                         callLocalVideo.srcObject = callStream;
+                        callLocalVideo.muted = true;
+                        callLocalVideo.setAttribute("playsinline", "true");
+                        callLocalVideo.play().catch(() => {});
                         callLocalVideo.classList.remove("d-none");
                     }
                     callMediaStatus.textContent = isVideo ? "Kamera & mikrofon aktif" : "Mikrofon aktif (suara jernih)";
@@ -881,19 +884,29 @@ window.OurDateApp = (function () {
                 callStatus.textContent = "Mode Simulasi";
             }
 
+            function attachChatRemoteStream(remoteStream) {
+                if (isVideo) {
+                    callRemoteVideo.srcObject = remoteStream;
+                    callRemoteVideo.muted = false;
+                    callRemoteVideo.volume = 1;
+                    callRemoteVideo.setAttribute("playsinline", "true");
+                    callRemoteVideo.classList.remove("d-none");
+                    callAudioView.classList.add("d-none");
+                    callRemoteVideo.play().catch(() => {});
+                } else {
+                    callRemoteAudio.srcObject = remoteStream;
+                    callRemoteAudio.muted = false;
+                    callRemoteAudio.volume = 1;
+                    callRemoteAudio.play().catch(() => {});
+                }
+                callStatus.textContent = "Terhubung Live";
+            }
+
             // PeerJS real audio/video call if connected
             if (incomingCall) {
                 activeMediaCall = incomingCall;
                 incomingCall.answer(callStream || undefined);
-                incomingCall.on("stream", (remoteStream) => {
-                    if (isVideo) {
-                        callRemoteVideo.srcObject = remoteStream;
-                        callRemoteVideo.classList.remove("d-none");
-                        callAudioView.classList.add("d-none");
-                    } else {
-                        callRemoteAudio.srcObject = remoteStream;
-                    }
-                });
+                incomingCall.on("stream", attachChatRemoteStream);
             } else if (peer && callStream) {
                 let targetPeerId = (activeId && activeId.startsWith("ourdate-")) ? activeId : null;
                 const activeProf = findProfileById(activeId);
@@ -901,22 +914,13 @@ window.OurDateApp = (function () {
                     const pres = await OurDateStore.fetchPresenceById(activeProf.ourDateId);
                     if (pres && pres.peerId) {
                         targetPeerId = pres.peerId;
-                        callStatus.textContent = `Memanggil ${activeProf.name} (${activeProf.ourDateId})...`;
+                        callStatus.textContent = `Memanggil ${activeProf.name} (${activeProf.username})...`;
                     }
                 }
                 if (targetPeerId) {
                     activeMediaCall = peer.call(targetPeerId, callStream, { metadata: { mode } });
                     if (activeMediaCall) {
-                        activeMediaCall.on("stream", (remoteStream) => {
-                            if (isVideo) {
-                                callRemoteVideo.srcObject = remoteStream;
-                                callRemoteVideo.classList.remove("d-none");
-                                callAudioView.classList.add("d-none");
-                            } else {
-                                callRemoteAudio.srcObject = remoteStream;
-                            }
-                            callStatus.textContent = "Terhubung Live";
-                        });
+                        activeMediaCall.on("stream", attachChatRemoteStream);
                     }
                 }
             }
@@ -1268,7 +1272,7 @@ window.OurDateApp = (function () {
         function initPeerJS() {
             if (!window.Peer || !peerStatus) return;
             try {
-                peer = new Peer(`ourdate-${user.ourDateId.toLowerCase()}`);
+                peer = new Peer(`ourdate-${user.ourDateId.toLowerCase()}`, (window.OurDateVC && OurDateVC.PEER_OPTIONS) || {});
                 peer.on("open", () => { peerStatus.innerHTML = `<i class="bi bi-wifi"></i> ${user.ourDateId}`; });
                 peer.on("connection", wirePeerConnection);
                 peer.on("call", (incoming) => {

@@ -1,0 +1,1595 @@
+/**
+ * OurDate v2.1 — Shared Shell, Navigation, Auth/Accounts, Gender+Geo Filters,
+ * In-Chat Voice/Video Call (getUserMedia + PeerJS), and Page Controllers
+ */
+window.OurDateApp = (function () {
+    const NAV_ITEMS = [
+        { id: "index",    href: "index.html",    icon: "bi-house-heart-fill",  label: "Beranda" },
+        { id: "explore",  href: "explore.html",  icon: "bi-compass-fill",      label: "Explore" },
+        { id: "matches",  href: "matches.html",  icon: "bi-heart-fill",        label: "Matches" },
+        { id: "vc",       href: "vc.html",       icon: "bi-camera-video-fill", label: "Live VC", live: true },
+        { id: "chat",     href: "chat.html",     icon: "bi-chat-dots-fill",    label: "Chat", badge: true },
+        { id: "profile",  href: "profile.html",  icon: "bi-person-fill",       label: "Profil" },
+        { id: "settings", href: "settings.html", icon: "bi-gear-fill",         label: "Pengaturan" }
+    ];
+
+    function getActivePage() {
+        const page = document.body.dataset.page;
+        if (page) return page;
+        const file = window.location.pathname.split("/").pop() || "index.html";
+        return file.replace(".html", "") || "index";
+    }
+
+    function applyTheme() {
+        const state = OurDateStore.getState();
+        document.documentElement.setAttribute("data-theme", state.settings.theme || "light");
+    }
+
+    function escapeHtml(str) {
+        return String(str || "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+    }
+
+    function showToast(message, type = "primary") {
+        let container = document.getElementById("odToastContainer");
+        if (!container) {
+            container = document.createElement("div");
+            container.id = "odToastContainer";
+            container.className = "od-toast-container";
+            document.body.appendChild(container);
+        }
+
+        const bgClass = type === "success" ? "text-bg-success" :
+                        type === "danger"  ? "text-bg-danger" :
+                        type === "warning" ? "text-bg-warning" :
+                        "text-bg-dark";
+
+        const toastEl = document.createElement("div");
+        toastEl.className = `toast align-items-center ${bgClass} border-0 shadow mb-2`;
+        toastEl.setAttribute("role", "alert");
+        toastEl.innerHTML = `
+            <div class="d-flex">
+                <div class="toast-body fw-semibold">${escapeHtml(message)}</div>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+            </div>
+        `;
+        container.appendChild(toastEl);
+
+        if (window.bootstrap && bootstrap.Toast) {
+            const toast = new bootstrap.Toast(toastEl, { delay: 2600 });
+            toast.show();
+            toastEl.addEventListener("hidden.bs.toast", () => toastEl.remove());
+        } else {
+            toastEl.classList.add("show");
+            setTimeout(() => toastEl.remove(), 2600);
+        }
+    }
+
+    function copyText(text, label = "ID berhasil disalin!") {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(
+                () => showToast(label, "success"),
+                () => showToast(`Salin manual: ${text}`, "warning")
+            );
+        } else {
+            showToast(`Salin manual: ${text}`, "warning");
+        }
+    }
+
+    function updateNavBadges() {
+        const total = OurDateStore.getTotalChatBadge();
+        document.querySelectorAll("[data-od-unread]").forEach((el) => {
+            if (total > 0) {
+                el.textContent = total > 99 ? "99+" : total;
+                el.style.display = "inline-flex";
+            } else {
+                el.style.display = "none";
+            }
+        });
+    }
+
+    function syncUserMini() {
+        const { user } = OurDateStore.getState();
+        document.querySelectorAll("[data-od-user-name]").forEach((el) => {
+            el.textContent = `${user.firstName} ${user.lastName}`.trim();
+        });
+        document.querySelectorAll("[data-od-user-id]").forEach((el) => {
+            el.textContent = user.ourDateId;
+        });
+        document.querySelectorAll("[data-od-user-meta]").forEach((el) => {
+            el.textContent = `${user.ourDateId} · ${user.city}`;
+        });
+        document.querySelectorAll("[data-od-user-avatar]").forEach((el) => {
+            el.src = user.avatar || "./assets/images/date-logo.png";
+        });
+    }
+
+    function renderNavigation() {
+        const active = getActivePage();
+        if (active === "login") return;
+
+        const sidebarSlot = document.getElementById("odSidebar");
+        if (sidebarSlot) {
+            const linksHtml = NAV_ITEMS.map((item) => `
+                <li>
+                    <a href="${item.href}" class="od-nav-link ${item.id === active ? "active" : ""}">
+                        <i class="bi ${item.icon}"></i>
+                        <span>${item.label}</span>
+                        ${item.live ? '<span class="od-live-dot" title="Live"></span>' : ""}
+                        ${item.badge ? '<span class="od-nav-badge" data-od-unread style="display:none">0</span>' : ""}
+                    </a>
+                </li>
+            `).join("");
+
+            sidebarSlot.className = "od-sidebar";
+            sidebarSlot.innerHTML = `
+                <a href="index.html" class="od-brand">
+                    <img src="./assets/images/date-logo.png" alt="OurDate Logo">
+                    <span>OurDate</span>
+                </a>
+                <ul class="od-nav-list">${linksHtml}</ul>
+                <a href="profile.html" class="od-user-mini mt-3">
+                    <img src="./assets/images/date-logo.png" data-od-user-avatar alt="Avatar">
+                    <div class="overflow-hidden">
+                        <div class="od-user-mini-name text-truncate" data-od-user-name>Raka Pratama</div>
+                        <div class="od-user-mini-meta text-truncate" data-od-user-meta>OD-4921 · Manado</div>
+                    </div>
+                </a>
+            `;
+        }
+
+        const mobileHeaderSlot = document.getElementById("odMobileHeader");
+        if (mobileHeaderSlot) {
+            mobileHeaderSlot.className = "od-mobile-header";
+            mobileHeaderSlot.innerHTML = `
+                <a href="index.html" class="d-flex align-items-center gap-2 text-decoration-none">
+                    <img src="./assets/images/date-logo.png" alt="OurDate" style="width:32px;height:32px;border-radius:10px;object-fit:cover;">
+                    <span class="fw-bold text-od-primary fs-5">OurDate</span>
+                </a>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-sm od-badge-neutral border-0" id="odMobileThemeBtn" title="Ganti Tema">
+                        <i class="bi bi-moon-stars-fill"></i>
+                    </button>
+                    <a href="settings.html" class="btn btn-sm od-badge-neutral border-0" title="Pengaturan">
+                        <i class="bi bi-gear-fill"></i>
+                    </a>
+                </div>
+            `;
+            const mobileThemeBtn = document.getElementById("odMobileThemeBtn");
+            if (mobileThemeBtn) {
+                mobileThemeBtn.addEventListener("click", () => {
+                    const next = OurDateStore.toggleTheme();
+                    showToast(next === "dark" ? "Mode gelap diaktifkan" : "Mode terang diaktifkan");
+                    const sw = document.getElementById("darkModeSwitch");
+                    if (sw) sw.checked = next === "dark";
+                });
+            }
+        }
+
+        const bottomNavSlot = document.getElementById("odBottomNav");
+        if (bottomNavSlot) {
+            const mobileItems = [
+                { id: "index",   href: "index.html",   icon: "bi-house-heart-fill",  label: "Beranda" },
+                { id: "explore", href: "explore.html", icon: "bi-compass-fill",      label: "Explore" },
+                { id: "matches", href: "matches.html", icon: "bi-heart-fill",        label: "Matches" },
+                { id: "vc",      href: "vc.html",      icon: "bi-camera-video-fill", label: "VC", live: true },
+                { id: "chat",    href: "chat.html",    icon: "bi-chat-dots-fill",    label: "Chat", badge: true },
+                { id: "profile", href: "profile.html", icon: "bi-person-fill",       label: "Profil" }
+            ];
+            bottomNavSlot.className = "od-bottom-nav";
+            bottomNavSlot.innerHTML = mobileItems.map((item) => `
+                <a href="${item.href}" class="od-bottom-link ${item.id === active ? "active" : ""}">
+                    <i class="bi ${item.icon}"></i>
+                    <span>${item.label}</span>
+                    ${item.live ? '<span class="od-bottom-live-dot"></span>' : ""}
+                    ${item.badge ? '<span class="od-bottom-badge" data-od-unread style="display:none">0</span>' : ""}
+                </a>
+            `).join("");
+        }
+
+        // Bind clean logout handler on any link to login.html
+        document.querySelectorAll('a[href="login.html"]').forEach((link) => {
+            link.addEventListener("click", (e) => {
+                e.preventDefault();
+                OurDateStore.logout();
+                window.location.href = "login.html";
+            });
+        });
+
+        syncUserMini();
+        updateNavBadges();
+    }
+
+    function getAllKnownProfiles() {
+        const state = OurDateStore.getState();
+        const extras = Object.values(state.peerContacts || {});
+        return [...(OurDateData.profiles || []), ...extras];
+    }
+
+    function findProfileById(id) {
+        return getAllKnownProfiles().find((p) => p.id === id) || null;
+    }
+
+    function updateGeoBadge(el, coords) {
+        if (!el || !coords) return;
+        const isGps = coords.source === "gps";
+        el.className = `od-geo-badge ${isGps ? "gps" : ""}`;
+        el.innerHTML = `<i class="bi ${isGps ? "bi-geo-alt-fill" : "bi-pin-map"}"></i> Lokasi Terkini: ${escapeHtml(coords.label)}`;
+    }
+
+    function syncGenderPills(container, activeGender) {
+        if (!container) return;
+        container.querySelectorAll(".od-gender-pill").forEach((btn) => {
+            btn.classList.toggle("active", btn.dataset.gender === activeGender);
+        });
+    }
+
+    // --------------------------------------------------------
+    // Page: Index
+    // --------------------------------------------------------
+    function initIndexPage() {
+        const container = document.getElementById("testimonialsGrid");
+        if (!container) return;
+
+        container.innerHTML = (OurDateData.testimonials || []).map((t) => `
+            <div class="col-md-4">
+                <div class="od-card p-4 h-100">
+                    <div class="d-flex align-items-center gap-3 mb-3">
+                        <img src="${t.image}" alt="${escapeHtml(t.names)}" class="od-couple-avatar">
+                        <div>
+                            <h6 class="fw-bold mb-0">${escapeHtml(t.names)}</h6>
+                            <small class="text-od-muted">${escapeHtml(t.status)}</small>
+                        </div>
+                    </div>
+                    <p class="mb-0 text-od-muted">"${escapeHtml(t.quote)}"</p>
+                </div>
+            </div>
+        `).join("");
+
+        const { user, matches, likedIds, incomingRequests } = OurDateStore.getState();
+        const welcomeEl = document.getElementById("welcomeUserName");
+        if (welcomeEl) welcomeEl.textContent = user.firstName;
+        const idEl = document.getElementById("indexUserId");
+        if (idEl) idEl.textContent = user.ourDateId;
+        const statMatches = document.getElementById("statMatches");
+        if (statMatches) statMatches.textContent = matches.length;
+        const statLikes = document.getElementById("statLikes");
+        if (statLikes) statLikes.textContent = likedIds.length;
+        const statReq = document.getElementById("statRequests");
+        if (statReq) statReq.textContent = incomingRequests.length;
+    }
+
+    // --------------------------------------------------------
+    // Page: Explore (Target Gender + Current Location Distance)
+    // --------------------------------------------------------
+    function initExplorePage() {
+        const grid = document.getElementById("exploreGrid");
+        if (!grid) return;
+
+        const searchInput = document.getElementById("filterSearch");
+        const interestSelect = document.getElementById("filterInterest");
+        const radiusInput = document.getElementById("filterRadius");
+        const radiusLabel = document.getElementById("filterRadiusLabel");
+        const maxAgeInput = document.getElementById("filterMaxAge");
+        const maxAgeLabel = document.getElementById("filterMaxAgeLabel");
+        const onlineOnlyCheck = document.getElementById("filterOnlineOnly");
+        const resetBtn = document.getElementById("filterResetBtn");
+        const countEl = document.getElementById("exploreCount");
+        const geoBadge = document.getElementById("exploreGeoBadge");
+        const detectBtn = document.getElementById("exploreDetectBtn");
+        const genderPills = document.getElementById("exploreGenderPills");
+
+        let userCoords = OurDateGeo.getCachedOrFallback();
+        const initFilters = OurDateStore.getState().filters;
+        let targetGender = initFilters.targetGender || "all";
+        radiusInput.value = initFilters.maxDistanceKm || 50;
+
+        updateGeoBadge(geoBadge, userCoords);
+        syncGenderPills(genderPills, targetGender);
+
+        OurDateData.allInterests.forEach((i) => {
+            interestSelect.insertAdjacentHTML("beforeend", `<option value="${i}">${i}</option>`);
+        });
+
+        function openDetailModal(profile, distKm) {
+            document.getElementById("detailPhoto").src = profile.photo;
+            document.getElementById("detailName").textContent = `${profile.name}, ${profile.age}`;
+            document.getElementById("detailMeta").textContent = `${profile.ourDateId} · ${profile.gender === "wanita" ? "Wanita" : "Pria"} · ${profile.job} · ${OurDateGeo.formatDistance(distKm)}`;
+            document.getElementById("detailBio").textContent = profile.bio;
+            document.getElementById("detailInterests").innerHTML = profile.interests
+                .map((tag) => `<span class="od-badge-soft">${escapeHtml(tag)}</span>`).join("");
+            document.getElementById("detailChatBtn").href = `chat.html?search=${encodeURIComponent(profile.ourDateId)}`;
+
+            const likeBtn = document.getElementById("detailLikeBtn");
+            const liked = OurDateStore.getState().likedIds.includes(profile.id);
+            likeBtn.innerHTML = liked ? '<i class="bi bi-heart-fill me-1"></i> Disukai' : '<i class="bi bi-heart me-1"></i> Sukai';
+            likeBtn.onclick = () => {
+                const res = OurDateStore.toggleLike(profile.id);
+                render();
+                updateNavBadges();
+                likeBtn.innerHTML = res.isLiked ? '<i class="bi bi-heart-fill me-1"></i> Disukai' : '<i class="bi bi-heart me-1"></i> Sukai';
+                showToast(
+                    res.isNewMatch ? `It's a Match dengan ${profile.name}!` :
+                    res.isLiked ? `Kamu menyukai ${profile.name}` : `Like dibatalkan`,
+                    res.isNewMatch ? "success" : "primary"
+                );
+            };
+            bootstrap.Modal.getOrCreateInstance(document.getElementById("profileDetailModal")).show();
+        }
+
+        function resetFilters() {
+            searchInput.value = "";
+            interestSelect.value = "";
+            radiusInput.value = 100;
+            maxAgeInput.value = 40;
+            onlineOnlyCheck.checked = false;
+            targetGender = "all";
+            OurDateStore.setFilters({ targetGender: "all", maxDistanceKm: 100 });
+            syncGenderPills(genderPills, targetGender);
+            render();
+        }
+
+        function render() {
+            const q = (searchInput.value || "").trim().toLowerCase();
+            const interest = interestSelect.value;
+            const maxRadius = Number(radiusInput.value || 50);
+            const maxAge = Number(maxAgeInput.value || 35);
+            const onlineOnly = onlineOnlyCheck.checked;
+            const state = OurDateStore.getState();
+
+            OurDateStore.setFilters({ targetGender, maxDistanceKm: maxRadius });
+            if (radiusLabel) radiusLabel.textContent = maxRadius;
+            if (maxAgeLabel) maxAgeLabel.textContent = maxAge;
+
+            const enriched = OurDateData.profiles.map((p) => ({
+                profile: p,
+                distKm: OurDateGeo.getProfileDistance(p, userCoords)
+            })).filter(({ profile: p, distKm }) => {
+                if (targetGender !== "all" && p.gender !== targetGender) return false;
+                if (q && !`${p.name} ${p.ourDateId} ${p.username} ${p.job} ${p.bio}`.toLowerCase().includes(q)) return false;
+                if (interest && !p.interests.includes(interest)) return false;
+                if (distKm > maxRadius) return false;
+                if (p.age > maxAge) return false;
+                if (onlineOnly && p.status !== "online") return false;
+                return true;
+            }).sort((a, b) => a.distKm - b.distKm);
+
+            if (countEl) countEl.textContent = `${enriched.length} profil ditemukan`;
+
+            if (enriched.length === 0) {
+                grid.innerHTML = `
+                    <div class="col-12">
+                        <div class="od-card p-5 text-center">
+                            <i class="bi bi-funnel fs-1 text-od-muted mb-2 d-block"></i>
+                            <h5 class="fw-bold">Tidak ada profil sesuai filter</h5>
+                            <p class="text-od-muted mb-3">Coba reset filter ke Semua Gender &amp; radius 100 km.</p>
+                            <button class="btn od-btn-primary btn-sm" id="emptyResetBtn">Reset Filter (Semua Gender &amp; 100 km)</button>
+                        </div>
+                    </div>
+                `;
+                document.getElementById("emptyResetBtn").onclick = resetFilters;
+                return;
+            }
+
+            grid.innerHTML = enriched.map(({ profile: p, distKm }) => {
+                const isLiked = state.likedIds.includes(p.id);
+                return `
+                    <div class="col-sm-6 col-xl-4">
+                        <div class="od-explore-card">
+                            <div class="od-explore-img-wrap" data-detail-id="${p.id}" data-dist="${distKm}">
+                                <img src="${p.photo}" alt="${escapeHtml(p.name)}">
+                                <span class="position-absolute top-0 start-0 m-3 badge od-pill bg-dark bg-opacity-75 d-inline-flex align-items-center gap-1">
+                                    <span class="od-status-dot status-${p.status}"></span> ${p.statusLabel}
+                                </span>
+                                <span class="position-absolute top-0 end-0 m-3 badge od-pill bg-od-gradient">
+                                    <i class="bi bi-geo-alt-fill me-1"></i>${OurDateGeo.formatDistance(distKm)}
+                                </span>
+                                <div class="od-explore-overlay">
+                                    <h5 class="fw-bold mb-0">${escapeHtml(p.name)}, ${p.age}</h5>
+                                    <small class="opacity-75">${p.ourDateId} · ${p.gender === "wanita" ? "Wanita" : "Pria"} · ${escapeHtml(p.job)}</small>
+                                </div>
+                            </div>
+                            <div class="p-3 d-flex flex-column flex-grow-1">
+                                <div class="d-flex flex-wrap gap-1 mb-3">
+                                    ${p.interests.slice(0, 3).map((tag) => `<span class="od-badge-neutral">${escapeHtml(tag)}</span>`).join("")}
+                                </div>
+                                <div class="d-flex justify-content-between align-items-center mt-auto pt-2 border-top">
+                                    <button type="button" class="od-circle-action od-circle-like ${isLiked ? "liked" : ""}" data-like-id="${p.id}" title="Sukai">
+                                        <i class="bi ${isLiked ? "bi-heart-fill" : "bi-heart"}"></i>
+                                    </button>
+                                    <a href="chat.html?search=${encodeURIComponent(p.ourDateId)}" class="od-circle-action od-circle-chat text-decoration-none" title="Chat / Kirim Permintaan">
+                                        <i class="bi bi-chat-dots-fill"></i>
+                                    </a>
+                                    <button type="button" class="od-circle-action od-circle-info" data-detail-id="${p.id}" data-dist="${distKm}" title="Detail Profil">
+                                        <i class="bi bi-person-lines-fill"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join("");
+
+            grid.querySelectorAll("[data-like-id]").forEach((btn) => {
+                btn.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    const id = btn.dataset.likeId;
+                    const profile = findProfileById(id);
+                    const res = OurDateStore.toggleLike(id);
+                    render();
+                    updateNavBadges();
+                    showToast(
+                        res.isNewMatch ? `It's a Match dengan ${profile.name}!` :
+                        res.isLiked ? `Kamu menyukai ${profile.name}` : `Like dibatalkan`,
+                        res.isNewMatch ? "success" : "primary"
+                    );
+                });
+            });
+
+            grid.querySelectorAll("[data-detail-id]").forEach((el) => {
+                el.addEventListener("click", () => {
+                    const profile = findProfileById(el.dataset.detailId);
+                    if (profile) openDetailModal(profile, Number(el.dataset.dist));
+                });
+            });
+        }
+
+        if (genderPills) {
+            genderPills.querySelectorAll(".od-gender-pill").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    targetGender = btn.dataset.gender;
+                    syncGenderPills(genderPills, targetGender);
+                    render();
+                });
+            });
+        }
+
+        if (detectBtn) {
+            detectBtn.addEventListener("click", async () => {
+                detectBtn.disabled = true;
+                userCoords = await OurDateGeo.detectLocation();
+                updateGeoBadge(geoBadge, userCoords);
+                render();
+                detectBtn.disabled = false;
+                showToast(userCoords.source === "gps" ? "Lokasi GPS diperbarui!" : "Izin GPS ditolak, memakai lokasi default Manado.");
+            });
+        }
+
+        [searchInput, interestSelect, radiusInput, maxAgeInput, onlineOnlyCheck].forEach((el) => {
+            el.addEventListener("input", render);
+            el.addEventListener("change", render);
+        });
+        resetBtn.addEventListener("click", resetFilters);
+        render();
+    }
+
+    // --------------------------------------------------------
+    // Page: Matches (Target Gender + Current Location Distance)
+    // --------------------------------------------------------
+    function initMatchesPage() {
+        const stackEl = document.getElementById("swipeStack");
+        if (!stackEl) return;
+
+        const actionsEl = document.getElementById("swipeActions");
+        const countLiked = document.getElementById("matchStatLiked");
+        const countMatches = document.getElementById("matchStatTotal");
+        const countSuper = document.getElementById("matchStatSuper");
+        const geoBadge = document.getElementById("matchGeoBadge");
+        const detectBtn = document.getElementById("matchDetectBtn");
+        const radiusSlider = document.getElementById("matchRadiusSlider");
+        const radiusLabel = document.getElementById("matchRadiusLabel");
+        const genderPills = document.getElementById("matchGenderPills");
+
+        let userCoords = OurDateGeo.getCachedOrFallback();
+        const initFilters = OurDateStore.getState().filters;
+        let targetGender = initFilters.targetGender || "all";
+        if (radiusSlider) radiusSlider.value = initFilters.maxDistanceKm || 50;
+        let isAnimating = false;
+
+        updateGeoBadge(geoBadge, userCoords);
+        syncGenderPills(genderPills, targetGender);
+
+        function getQueue() {
+            const state = OurDateStore.getState();
+            const maxRadius = Number(radiusSlider ? radiusSlider.value : 50);
+            OurDateStore.setFilters({ targetGender, maxDistanceKm: maxRadius });
+            if (radiusLabel) radiusLabel.textContent = maxRadius;
+
+            return OurDateData.profiles
+                .map((p) => ({ profile: p, distKm: OurDateGeo.getProfileDistance(p, userCoords) }))
+                .filter(({ profile: p, distKm }) => {
+                    if (targetGender !== "all" && p.gender !== targetGender) return false;
+                    if (distKm > maxRadius) return false;
+                    return !state.passedIds.includes(p.id) && !state.likedIds.includes(p.id);
+                })
+                .sort((a, b) => a.distKm - b.distKm);
+        }
+
+        function updateStats() {
+            const state = OurDateStore.getState();
+            if (countLiked) countLiked.textContent = state.likedIds.length;
+            if (countMatches) countMatches.textContent = state.matches.length;
+            if (countSuper) countSuper.textContent = state.superLikedIds.length;
+        }
+
+        function showMatchModal(profile) {
+            const state = OurDateStore.getState();
+            document.getElementById("matchMyAvatar").src = state.user.avatar || "./assets/images/date-logo.png";
+            document.getElementById("matchTheirAvatar").src = profile.photo;
+            document.getElementById("matchPartnerName").textContent = profile.name;
+            document.getElementById("matchChatLink").href = `chat.html?user=${profile.id}`;
+            bootstrap.Modal.getOrCreateInstance(document.getElementById("matchCelebrationModal")).show();
+        }
+
+        function renderCard() {
+            updateStats();
+            const queue = getQueue();
+
+            if (queue.length === 0) {
+                actionsEl.classList.add("d-none");
+                stackEl.innerHTML = `
+                    <div class="od-card p-5 text-center">
+                        <div class="od-feature-icon mx-auto"><i class="bi bi-funnel-fill"></i></div>
+                        <h4 class="fw-bold">Tidak ada kartu sesuai filter</h4>
+                        <p class="text-od-muted mb-4">Ubah filter gender/jarak atau muat ulang kartu yang sudah dilihat.</p>
+                        <div class="d-flex flex-wrap gap-2 justify-content-center">
+                            <button type="button" class="btn od-btn-primary" id="resetFilterStackBtn">Reset Filter (Semua Gender &amp; 100 km)</button>
+                            <button type="button" class="btn od-btn-outline" id="reloadStackBtn">Muat Ulang Kartu</button>
+                        </div>
+                    </div>
+                `;
+                document.getElementById("resetFilterStackBtn").onclick = () => {
+                    targetGender = "all";
+                    if (radiusSlider) radiusSlider.value = 100;
+                    syncGenderPills(genderPills, targetGender);
+                    OurDateStore.setFilters({ targetGender: "all", maxDistanceKm: 100 });
+                    OurDateStore.resetPassed();
+                    actionsEl.classList.remove("d-none");
+                    renderCard();
+                };
+                document.getElementById("reloadStackBtn").onclick = () => {
+                    OurDateStore.resetPassed();
+                    actionsEl.classList.remove("d-none");
+                    renderCard();
+                    showToast("Kartu profil dimuat ulang!");
+                };
+                return;
+            }
+
+            actionsEl.classList.remove("d-none");
+            const { profile: p, distKm } = queue[0];
+            stackEl.innerHTML = `
+                <div class="od-swipe-card" id="activeSwipeCard">
+                    <img src="${p.photo}" alt="${escapeHtml(p.name)}">
+                    <span class="position-absolute top-0 start-0 m-3 badge od-pill bg-dark bg-opacity-75 d-inline-flex align-items-center gap-1">
+                        <span class="od-status-dot status-${p.status}"></span> ${p.statusLabel}
+                    </span>
+                    <span class="position-absolute top-0 end-0 m-3 badge od-pill bg-od-gradient">
+                        <i class="bi bi-geo-alt-fill me-1"></i>${OurDateGeo.formatDistance(distKm)}
+                    </span>
+                    <div class="od-swipe-info">
+                        <h3 class="fw-bold mb-1">${escapeHtml(p.name)}, ${p.age}</h3>
+                        <div class="small opacity-75 mb-2">
+                            ${p.ourDateId} · ${p.gender === "wanita" ? "Wanita" : "Pria"} · ${escapeHtml(p.job)}
+                        </div>
+                        <p class="small mb-2 opacity-90">${escapeHtml(p.bio)}</p>
+                        <div class="d-flex flex-wrap gap-1">
+                            ${p.interests.map((tag) => `<span class="badge rounded-pill bg-white bg-opacity-25 fw-medium">${escapeHtml(tag)}</span>`).join("")}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function triggerSwipe(action) {
+            if (isAnimating) return;
+            const queue = getQueue();
+            if (queue.length === 0) return;
+
+            const { profile } = queue[0];
+            const card = document.getElementById("activeSwipeCard");
+            isAnimating = true;
+
+            if (action === "pass") {
+                card.classList.add("swipe-left");
+                OurDateStore.passProfile(profile.id);
+                setTimeout(() => { isAnimating = false; renderCard(); }, 340);
+            } else if (action === "like") {
+                card.classList.add("swipe-right");
+                const res = OurDateStore.toggleLike(profile.id);
+                setTimeout(() => {
+                    isAnimating = false;
+                    updateNavBadges();
+                    renderCard();
+                    if (res.isNewMatch) showMatchModal(profile);
+                    else showToast(`Kamu menyukai ${profile.name}`);
+                }, 340);
+            } else if (action === "super") {
+                card.classList.add("swipe-up");
+                OurDateStore.superLike(profile.id);
+                setTimeout(() => {
+                    isAnimating = false;
+                    updateNavBadges();
+                    renderCard();
+                    showToast("Super Like terkirim!", "success");
+                    showMatchModal(profile);
+                }, 340);
+            }
+        }
+
+        if (genderPills) {
+            genderPills.querySelectorAll(".od-gender-pill").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    targetGender = btn.dataset.gender;
+                    syncGenderPills(genderPills, targetGender);
+                    renderCard();
+                });
+            });
+        }
+        if (detectBtn) {
+            detectBtn.addEventListener("click", async () => {
+                detectBtn.disabled = true;
+                userCoords = await OurDateGeo.detectLocation();
+                updateGeoBadge(geoBadge, userCoords);
+                renderCard();
+                detectBtn.disabled = false;
+                showToast(userCoords.source === "gps" ? "Lokasi GPS aktif!" : "Memakai lokasi default Manado.");
+            });
+        }
+        if (radiusSlider) radiusSlider.addEventListener("input", renderCard);
+
+        document.getElementById("btnPass").addEventListener("click", () => triggerSwipe("pass"));
+        document.getElementById("btnSuper").addEventListener("click", () => triggerSwipe("super"));
+        document.getElementById("btnLike").addEventListener("click", () => triggerSwipe("like"));
+        renderCard();
+    }
+
+    // --------------------------------------------------------
+    // Page: Chat + Search/Confirm + PeerJS + In-Chat Call & VC
+    // --------------------------------------------------------
+    function initChatPage() {
+        const listEl = document.getElementById("chatMatchList");
+        if (!listEl) return;
+
+        const msgBox = document.getElementById("chatMessages");
+        const chatForm = document.getElementById("chatForm");
+        const chatInput = document.getElementById("chatInput");
+        const emojiToggle = document.getElementById("emojiToggleBtn");
+        const emojiPicker = document.getElementById("emojiPicker");
+        const activeAvatar = document.getElementById("chatActiveAvatar");
+        const activeName = document.getElementById("chatActiveName");
+        const activeStatus = document.getElementById("chatActiveStatus");
+        const activeDot = document.getElementById("chatActiveDot");
+
+        const myIdDisplay = document.getElementById("chatMyOurDateId");
+        const copyMyIdBtn = document.getElementById("chatCopyIdBtn");
+        const searchInput = document.getElementById("chatSearchInput");
+        const searchResults = document.getElementById("chatSearchResults");
+        const requestsList = document.getElementById("chatRequestsList");
+        const reqBadge = document.getElementById("incomingReqBadge");
+
+        const peerStatus = document.getElementById("peerStatusBadge");
+
+        // In-Chat Call & VC elements
+        const voiceCallBtn = document.getElementById("chatVoiceCallBtn");
+        const videoCallBtn = document.getElementById("chatVideoCallBtn");
+        const callModalEl = document.getElementById("inChatCallModal");
+        const callTitle = document.getElementById("callModalTitle");
+        const callStatus = document.getElementById("callStatusText");
+        const callTimerEl = document.getElementById("callTimer");
+        const callAudioView = document.getElementById("callAudioView");
+        const callPartnerAvatar = document.getElementById("callPartnerAvatar");
+        const callPartnerName = document.getElementById("callPartnerName");
+        const callMediaStatus = document.getElementById("callMediaStatus");
+        const callRemoteVideo = document.getElementById("callRemoteVideo");
+        const callRemoteAudio = document.getElementById("callRemoteAudio");
+        const callLocalVideo = document.getElementById("callLocalVideo");
+        const callMicToggle = document.getElementById("callMicToggle");
+        const callCamToggle = document.getElementById("callCamToggle");
+        const callHangupBtn = document.getElementById("callHangupBtn");
+
+        const params = new URLSearchParams(window.location.search);
+        const requestedUser = params.get("user");
+        const requestedSearch = params.get("search");
+        let activeId = null;
+        let peer = null;
+        const peerConns = {};
+        let remoteUsers = [];
+        let unsubRequests = null;
+        let unsubMessages = null;
+        const isFirebaseOnline = !!(window.OurDateStore && OurDateStore.getDb());
+
+        // Fetch Firebase /users for real-time ID/name discovery
+        if (isFirebaseOnline) {
+            OurDateStore.fetchFirebaseUsers().then((list) => {
+                remoteUsers = (list || []).filter((u) => u && u.id && u.id !== user.id).map((u) => ({
+                    id: u.id,
+                    ourDateId: u.id,
+                    username: u.username || `@${u.id}`,
+                    name: u.name || u.id,
+                    photo: u.avatar || "./assets/images/date-logo.png",
+                    status: "online",
+                    statusLabel: "Online (Firebase)",
+                    isRemote: true
+                }));
+                remoteUsers.forEach((ru) => OurDateStore.registerPeerContact(ru));
+                if (searchInput && searchInput.value.trim()) renderSearch();
+            });
+        }
+
+        // Active call state
+        let callStream = null;
+        let activeMediaCall = null;
+        let callTimerId = null;
+        let callSeconds = 0;
+        let callMicOn = true;
+        let callCamOn = true;
+
+        const { user } = OurDateStore.getState();
+        if (myIdDisplay) myIdDisplay.textContent = user.ourDateId;
+        if (copyMyIdBtn) copyMyIdBtn.addEventListener("click", () => copyText(user.ourDateId, `OurDate ID ${user.ourDateId} disalin!`));
+
+        function formatDuration(sec) {
+            const m = String(Math.floor(sec / 60)).padStart(2, "0");
+            const s = String(sec % 60).padStart(2, "0");
+            return `${m}:${s}`;
+        }
+
+        function endInChatCall() {
+            if (callTimerId) {
+                clearInterval(callTimerId);
+                callTimerId = null;
+            }
+            if (callStream) {
+                callStream.getTracks().forEach((t) => t.stop());
+                callStream = null;
+            }
+            if (activeMediaCall) {
+                activeMediaCall.close();
+                activeMediaCall = null;
+            }
+            if (callLocalVideo) { callLocalVideo.srcObject = null; callLocalVideo.classList.add("d-none"); }
+            if (callRemoteVideo) { callRemoteVideo.srcObject = null; callRemoteVideo.classList.add("d-none"); }
+            if (callRemoteAudio) callRemoteAudio.srcObject = null;
+            callSeconds = 0;
+            if (callTimerEl) callTimerEl.textContent = "00:00";
+
+            const modal = bootstrap.Modal.getInstance(callModalEl);
+            if (modal) modal.hide();
+        }
+
+        async function startInChatCall(mode, incomingCall) {
+            const profile = findProfileById(activeId) || { name: "Teman OurDate", photo: "./assets/images/date-logo.png" };
+            const isVideo = mode === "video";
+            callMicOn = true;
+            callCamOn = true;
+            callMicToggle.classList.remove("muted");
+            callMicToggle.innerHTML = '<i class="bi bi-mic-fill"></i>';
+            callCamToggle.classList.toggle("d-none", !isVideo);
+            callCamToggle.classList.remove("muted");
+            callCamToggle.innerHTML = '<i class="bi bi-camera-video-fill"></i>';
+
+            callTitle.textContent = isVideo ? "Video Call (VC)" : "Voice Call";
+            callStatus.textContent = incomingCall ? "Panggilan masuk terhubung" : "Mengakses perangkat media...";
+            callPartnerAvatar.src = profile.photo || "./assets/images/date-logo.png";
+            callPartnerName.textContent = profile.name;
+            callAudioView.classList.remove("d-none");
+            callRemoteVideo.classList.add("d-none");
+            callLocalVideo.classList.add("d-none");
+            callMediaStatus.textContent = isVideo ? "Meminta izin kamera & mikrofon..." : "Meminta izin mikrofon...";
+
+            bootstrap.Modal.getOrCreateInstance(callModalEl).show();
+
+            try {
+                if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+                    callStream = await navigator.mediaDevices.getUserMedia({
+                        audio: true,
+                        video: isVideo
+                    });
+                    if (isVideo) {
+                        callLocalVideo.srcObject = callStream;
+                        callLocalVideo.classList.remove("d-none");
+                    }
+                    callMediaStatus.textContent = isVideo ? "Kamera & mikrofon aktif" : "Mikrofon aktif (suara jernih)";
+                    callStatus.textContent = "Terhubung";
+                } else {
+                    callMediaStatus.textContent = "Browser tidak mendukung getUserMedia.";
+                }
+            } catch (err) {
+                callMediaStatus.textContent = window.OurDateVC ? OurDateVC.describeMediaError(err) : "Izin perangkat ditolak.";
+                callStatus.textContent = "Mode Simulasi";
+            }
+
+            // PeerJS real audio/video call if connected
+            if (incomingCall) {
+                activeMediaCall = incomingCall;
+                incomingCall.answer(callStream || undefined);
+                incomingCall.on("stream", (remoteStream) => {
+                    if (isVideo) {
+                        callRemoteVideo.srcObject = remoteStream;
+                        callRemoteVideo.classList.remove("d-none");
+                        callAudioView.classList.add("d-none");
+                    } else {
+                        callRemoteAudio.srcObject = remoteStream;
+                    }
+                });
+            } else if (peer && callStream) {
+                let targetPeerId = (activeId && activeId.startsWith("ourdate-")) ? activeId : null;
+                const activeProf = findProfileById(activeId);
+                if (!targetPeerId && activeProf && activeProf.ourDateId && isFirebaseOnline) {
+                    const pres = await OurDateStore.fetchPresenceById(activeProf.ourDateId);
+                    if (pres && pres.peerId) {
+                        targetPeerId = pres.peerId;
+                        callStatus.textContent = `Memanggil ${activeProf.name} (${activeProf.ourDateId})...`;
+                    }
+                }
+                if (targetPeerId) {
+                    activeMediaCall = peer.call(targetPeerId, callStream, { metadata: { mode } });
+                    if (activeMediaCall) {
+                        activeMediaCall.on("stream", (remoteStream) => {
+                            if (isVideo) {
+                                callRemoteVideo.srcObject = remoteStream;
+                                callRemoteVideo.classList.remove("d-none");
+                                callAudioView.classList.add("d-none");
+                            } else {
+                                callRemoteAudio.srcObject = remoteStream;
+                            }
+                            callStatus.textContent = "Terhubung Live";
+                        });
+                    }
+                }
+            }
+
+            callSeconds = 0;
+            callTimerEl.textContent = "00:00";
+            callTimerId = setInterval(() => {
+                callSeconds += 1;
+                callTimerEl.textContent = formatDuration(callSeconds);
+            }, 1000);
+        }
+
+        if (voiceCallBtn) voiceCallBtn.addEventListener("click", () => startInChatCall("audio"));
+        if (videoCallBtn) videoCallBtn.addEventListener("click", () => startInChatCall("video"));
+        if (callHangupBtn) callHangupBtn.addEventListener("click", endInChatCall);
+        if (callModalEl) callModalEl.addEventListener("hidden.bs.modal", () => {
+            if (callStream || callTimerId || activeMediaCall) endInChatCall();
+        });
+        if (callMicToggle) {
+            callMicToggle.addEventListener("click", () => {
+                callMicOn = !callMicOn;
+                if (callStream) callStream.getAudioTracks().forEach((t) => { t.enabled = callMicOn; });
+                callMicToggle.classList.toggle("muted", !callMicOn);
+                callMicToggle.innerHTML = `<i class="bi bi-mic${callMicOn ? "-fill" : "-mute-fill"}"></i>`;
+            });
+        }
+        if (callCamToggle) {
+            callCamToggle.addEventListener("click", () => {
+                callCamOn = !callCamOn;
+                if (callStream) callStream.getVideoTracks().forEach((t) => { t.enabled = callCamOn; });
+                callLocalVideo.classList.toggle("d-none", !callCamOn);
+                callCamToggle.classList.toggle("muted", !callCamOn);
+                callCamToggle.innerHTML = `<i class="bi bi-camera-video${callCamOn ? "-fill" : "-off-fill"}"></i>`;
+            });
+        }
+
+        function getMatchProfiles() {
+            const state = OurDateStore.getState();
+            return state.matches.map((id) => findProfileById(id)).filter(Boolean);
+        }
+
+        function renderRequests() {
+            const { incomingRequests } = OurDateStore.getState();
+            if (reqBadge) {
+                reqBadge.textContent = incomingRequests.length;
+                reqBadge.style.display = incomingRequests.length > 0 ? "inline-flex" : "none";
+            }
+            if (!requestsList) return;
+
+            if (incomingRequests.length === 0) {
+                requestsList.innerHTML = `<div class="text-center text-od-muted small py-4">Tidak ada permintaan chat masuk saat ini.</div>`;
+                return;
+            }
+
+            requestsList.innerHTML = incomingRequests.map((r) => `
+                <div class="p-3 rounded-3 border mb-2 bg-od-surface">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <img src="${r.photo || "./assets/images/date-logo.png"}" alt="${escapeHtml(r.name)}" class="rounded-circle object-fit-cover" style="width:40px;height:40px;">
+                        <div class="overflow-hidden">
+                            <div class="fw-bold text-truncate">${escapeHtml(r.name)}</div>
+                            <div class="small text-od-muted">${escapeHtml(r.ourDateId)} · ${escapeHtml(r.time || "Baru saja")}</div>
+                        </div>
+                    </div>
+                    <p class="small text-od-muted mb-2">${escapeHtml(r.message || "Ingin terhubung dengan kamu di OurDate.")}</p>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm od-btn-primary flex-grow-1" data-accept-id="${r.id}">Terima</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary od-pill" data-reject-id="${r.id}">Tolak</button>
+                    </div>
+                </div>
+            `).join("");
+
+            requestsList.querySelectorAll("[data-accept-id]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    const id = btn.dataset.acceptId;
+                    OurDateStore.acceptIncomingRequest(id);
+                    OurDateStore.removeFirebaseRequest(user.id, id);
+                    if (peerConns[id] && peerConns[id].open) peerConns[id].send({ type: "request_accepted", fromId: user.ourDateId });
+                    activeId = id;
+                    updateNavBadges();
+                    renderRequests();
+                    renderList();
+                    renderMessages();
+                    renderSearch();
+                    showToast("Permintaan diterima! Obrolan terbuka.", "success");
+                });
+            });
+
+            requestsList.querySelectorAll("[data-reject-id]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    OurDateStore.rejectIncomingRequest(btn.dataset.rejectId);
+                    OurDateStore.removeFirebaseRequest(user.id, btn.dataset.rejectId);
+                    updateNavBadges();
+                    renderRequests();
+                    renderSearch();
+                    showToast("Permintaan ditolak.");
+                });
+            });
+        }
+
+        function matchesQuery(p, rawQuery) {
+            const q = rawQuery.trim().toLowerCase();
+            const qNoPrefix = q.replace(/^od-?/, "").replace(/^@/, "");
+            const idLower = (p.ourDateId || "").toLowerCase();
+            const idNum = idLower.replace(/^od-?/, "");
+            const nameLower = (p.name || "").toLowerCase();
+            const userLower = (p.username || "").toLowerCase();
+            return (
+                nameLower.includes(q) ||
+                userLower.includes(q) ||
+                idLower.includes(q) ||
+                (qNoPrefix && (idNum.includes(qNoPrefix) || userLower.includes(qNoPrefix) || nameLower.includes(qNoPrefix)))
+            );
+        }
+
+        function renderSearch() {
+            if (!searchInput || !searchResults) return;
+            const q = searchInput.value.trim();
+            if (!q) { searchResults.innerHTML = ""; return; }
+
+            const merged = [...OurDateData.profiles];
+            remoteUsers.forEach((ru) => {
+                if (!merged.some((m) => m.ourDateId === ru.ourDateId)) merged.push(ru);
+            });
+            const matches = merged.filter((p) => matchesQuery(p, q));
+
+            if (matches.length === 0) {
+                searchResults.innerHTML = `<div class="small text-od-muted px-2 py-2">Tidak ditemukan pengguna dengan ID/nama "${escapeHtml(searchInput.value)}".</div>`;
+                return;
+            }
+
+            searchResults.innerHTML = matches.map((p) => {
+                const status = OurDateStore.getRelationshipStatus(p.id);
+                let actionHtml = "";
+                if (status === "friend") {
+                    actionHtml = `<button type="button" class="btn btn-sm od-btn-outline" data-open-chat="${p.id}">Buka Chat</button>`;
+                } else if (status === "pending_out") {
+                    actionHtml = `<span class="od-badge-neutral">Menunggu Konfirmasi</span><button type="button" class="btn btn-sm btn-success od-pill" data-sim-accept="${p.id}">Simulasikan Terima</button>`;
+                } else if (status === "pending_in") {
+                    actionHtml = `<button type="button" class="btn btn-sm od-btn-primary" data-quick-accept="${p.id}">Terima Permintaan</button>`;
+                } else {
+                    actionHtml = `<button type="button" class="btn btn-sm od-btn-primary" data-send-req="${p.id}">+ Kirim Permintaan Chat</button>`;
+                }
+
+                return `
+                    <div class="p-2 px-3 rounded-3 border mb-2 d-flex flex-wrap align-items-center justify-content-between gap-2 bg-od-surface">
+                        <div class="d-flex align-items-center gap-2">
+                            <img src="${p.photo}" alt="${escapeHtml(p.name)}" class="rounded-circle object-fit-cover" style="width:38px;height:38px;">
+                            <div>
+                                <div class="fw-bold small">${escapeHtml(p.name)}</div>
+                                <div class="text-od-muted" style="font-size:0.75rem;">${p.ourDateId} · ${p.username}</div>
+                            </div>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center gap-1">${actionHtml}</div>
+                    </div>
+                `;
+            }).join("");
+
+            searchResults.querySelectorAll("[data-send-req]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    const tid = btn.dataset.sendReq;
+                    const targetProfile = findProfileById(tid);
+                    OurDateStore.sendChatRequest(tid);
+                    if (targetProfile && targetProfile.ourDateId) {
+                        OurDateStore.sendFirebaseRequest(targetProfile.ourDateId, user);
+                    }
+                    renderSearch();
+                    showToast("Permintaan chat terkirim! Menunggu konfirmasi.", "success");
+                });
+            });
+            searchResults.querySelectorAll("[data-sim-accept]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    const id = btn.dataset.simAccept;
+                    OurDateStore.simulateAcceptOutgoing(id);
+                    activeId = id;
+                    updateNavBadges();
+                    renderSearch();
+                    renderList();
+                    renderMessages();
+                    showToast("Permintaan diterima! Kamu sekarang bisa chat.", "success");
+                });
+            });
+            searchResults.querySelectorAll("[data-quick-accept]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    const id = btn.dataset.quickAccept;
+                    OurDateStore.acceptIncomingRequest(id);
+                    activeId = id;
+                    updateNavBadges();
+                    renderRequests();
+                    renderSearch();
+                    renderList();
+                    renderMessages();
+                    showToast("Permintaan diterima!", "success");
+                });
+            });
+            searchResults.querySelectorAll("[data-open-chat]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    activeId = btn.dataset.openChat;
+                    OurDateStore.markChatRead(activeId);
+                    updateNavBadges();
+                    renderList();
+                    renderMessages();
+                    searchInput.value = "";
+                    searchResults.innerHTML = "";
+                });
+            });
+        }
+
+        function renderList() {
+            const state = OurDateStore.getState();
+            const matches = getMatchProfiles();
+            if (!activeId && matches.length > 0) {
+                activeId = (requestedUser && matches.some((p) => p.id === requestedUser)) ? requestedUser : matches[0].id;
+            }
+            if (matches.length === 0) {
+                listEl.innerHTML = `<div class="text-center text-od-muted small py-4">Belum ada teman. Cari OurDate ID atau swipe di Matches!</div>`;
+                return;
+            }
+            listEl.innerHTML = matches.map((p) => {
+                const thread = state.chats[p.id] || [];
+                const last = thread[thread.length - 1];
+                const unread = Number(state.unreadCounts[p.id] || 0);
+                return `
+                    <button type="button" class="od-chat-user-item ${p.id === activeId ? "active" : ""}" data-chat-id="${p.id}">
+                        <div class="position-relative flex-shrink-0">
+                            <img src="${p.photo || "./assets/images/date-logo.png"}" alt="${escapeHtml(p.name)}" class="rounded-circle object-fit-cover" style="width:44px;height:44px;">
+                            <span class="od-status-dot status-${p.status || "online"} position-absolute bottom-0 end-0 border border-2 border-white"></span>
+                        </div>
+                        <div class="flex-grow-1 overflow-hidden">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="fw-bold text-truncate">${escapeHtml(p.name)}</span>
+                                ${unread > 0 ? `<span class="badge rounded-pill bg-danger">${unread}</span>` : ""}
+                            </div>
+                            <div class="small text-od-muted text-truncate">${last ? escapeHtml(last.text) : "Mulai obrolan sekarang"}</div>
+                        </div>
+                    </button>
+                `;
+            }).join("");
+
+            listEl.querySelectorAll("[data-chat-id]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    activeId = btn.dataset.chatId;
+                    OurDateStore.markChatRead(activeId);
+                    updateNavBadges();
+                    renderList();
+                    renderMessages();
+                });
+            });
+        }
+
+        function bindFirebaseMessages(profile) {
+            if (unsubMessages) { unsubMessages(); unsubMessages = null; }
+            if (!isFirebaseOnline || !profile || !profile.ourDateId) return;
+            const pairId = OurDateStore.getPairId(user.id, profile.ourDateId);
+            unsubMessages = OurDateStore.subscribeMessages(pairId, (fbMsgs) => {
+                if (!fbMsgs || fbMsgs.length === 0) return;
+                const mapped = fbMsgs.map((m) => ({
+                    sender: m.senderId === user.id ? "me" : "them",
+                    text: m.text,
+                    time: m.time || "",
+                    read: true
+                }));
+                const st = OurDateStore.getState();
+                st.chats[activeId] = mapped;
+                OurDateStore.saveState(st);
+                renderMessages(true);
+                renderList();
+            });
+        }
+
+        function renderMessages(skipSubscribe) {
+            const profile = findProfileById(activeId);
+            if (!profile) {
+                activeName.textContent = "Pilih Match";
+                activeStatus.textContent = "Belum ada obrolan aktif";
+                msgBox.innerHTML = `<div class="text-center text-od-muted my-auto py-5">Pilih teman dari daftar atau cari berdasarkan OurDate ID.</div>`;
+                return;
+            }
+            if (!skipSubscribe) bindFirebaseMessages(profile);
+            activeAvatar.src = profile.photo || "./assets/images/date-logo.png";
+            activeName.textContent = `${profile.name} (${profile.ourDateId})`;
+            activeStatus.textContent = profile.statusLabel || "Online";
+            activeDot.className = `od-status-dot status-${profile.status || "online"}`;
+
+            const thread = OurDateStore.getState().chats[activeId] || [];
+            if (thread.length === 0) {
+                msgBox.innerHTML = `
+                    <div class="text-center text-od-muted my-auto py-4">
+                        <img src="${profile.photo || "./assets/images/date-logo.png"}" alt="${escapeHtml(profile.name)}" class="rounded-circle object-fit-cover mb-2" style="width:68px;height:68px;">
+                        <p class="mb-0">Belum ada pesan dengan <strong>${escapeHtml(profile.name)}</strong>. Sapa duluan yuk!</p>
+                    </div>
+                `;
+                return;
+            }
+            msgBox.innerHTML = thread.map((m) => `
+                <div class="od-chat-bubble ${m.sender === "me" ? "sent" : "received"}">
+                    ${escapeHtml(m.text)}
+                    <span class="od-bubble-meta">${escapeHtml(m.time)} ${m.sender === "me" ? '<i class="bi bi-check2-all ms-1"></i>' : ""}</span>
+                </div>
+            `).join("");
+            msgBox.scrollTop = msgBox.scrollHeight;
+        }
+
+        function wirePeerConnection(conn) {
+            conn.on("open", () => {
+                peerConns[conn.peer] = conn;
+                if (peerStatus) {
+                    peerStatus.className = "od-badge-soft";
+                    peerStatus.innerHTML = `<i class="bi bi-broadcast"></i> ${escapeHtml(conn.peer.replace("ourdate-", "").toUpperCase())}`;
+                }
+            });
+            conn.on("data", (payload) => {
+                if (!payload || typeof payload !== "object") return;
+                if (payload.type === "chat_request") {
+                    OurDateStore.registerPeerContact({
+                        id: conn.peer,
+                        ourDateId: payload.fromId,
+                        username: payload.username || `@${payload.fromId}`,
+                        name: payload.name || payload.fromId,
+                        photo: "./assets/images/date-logo.png",
+                        status: "online",
+                        statusLabel: "Online (P2P)"
+                    });
+                    OurDateStore.registerIncomingRequest({
+                        id: conn.peer,
+                        ourDateId: payload.fromId,
+                        name: payload.name || payload.fromId,
+                        photo: "./assets/images/date-logo.png",
+                        message: "Permintaan chat langsung via PeerJS P2P!",
+                        time: "Baru saja"
+                    });
+                    updateNavBadges();
+                    renderRequests();
+                    showToast(`Permintaan chat masuk dari ${payload.name || payload.fromId}!`, "success");
+                } else if (payload.type === "request_accepted") {
+                    OurDateStore.addMutualMatch(conn.peer, "Koneksi P2P diterima! Kalian sekarang bisa chat live.");
+                    activeId = conn.peer;
+                    updateNavBadges();
+                    renderList();
+                    renderMessages();
+                    showToast("Teman menerima permintaan P2P kamu!", "success");
+                } else if (payload.type === "chat_message") {
+                    OurDateStore.receiveReply(conn.peer, payload.text, activeId !== conn.peer);
+                    updateNavBadges();
+                    renderList();
+                    if (activeId === conn.peer) renderMessages();
+                }
+            });
+        }
+
+        function initPeerJS() {
+            if (!window.Peer || !peerStatus) return;
+            try {
+                peer = new Peer(`ourdate-${user.ourDateId.toLowerCase()}`);
+                peer.on("open", () => { peerStatus.innerHTML = `<i class="bi bi-wifi"></i> ${user.ourDateId}`; });
+                peer.on("connection", wirePeerConnection);
+                peer.on("call", (incoming) => {
+                    const mode = incoming.metadata && incoming.metadata.mode === "video" ? "video" : "audio";
+                    activeId = incoming.peer;
+                    startInChatCall(mode, incoming);
+                });
+                peer.on("error", () => { peerStatus.innerHTML = `<i class="bi bi-wifi-off"></i> Lokal`; });
+            } catch (e) {
+                peerStatus.innerHTML = `<i class="bi bi-wifi-off"></i> Lokal`;
+            }
+        }
+
+        const emojis = ["😊","😂","❤️","😍","🥰","😘","👋","🔥","✨","☕","🎬","🎵","📚","🌟","🎉","🙌","😄","😉"];
+        emojiPicker.querySelector(".od-emoji-grid").innerHTML = emojis
+            .map((e) => `<button type="button" class="od-emoji-btn">${e}</button>`).join("");
+        emojiPicker.querySelectorAll(".od-emoji-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                chatInput.value += btn.textContent;
+                chatInput.focus();
+                emojiPicker.classList.remove("show");
+            });
+        });
+        emojiToggle.addEventListener("click", (e) => { e.stopPropagation(); emojiPicker.classList.toggle("show"); });
+        document.addEventListener("click", () => emojiPicker.classList.remove("show"));
+        emojiPicker.addEventListener("click", (e) => e.stopPropagation());
+
+        chatForm.addEventListener("submit", (e) => {
+            e.preventDefault();
+            if (!activeId) return;
+            const text = chatInput.value.trim();
+            if (!text) return;
+
+            OurDateStore.sendMessage(activeId, text);
+            const activeProfile = findProfileById(activeId);
+            if (isFirebaseOnline && activeProfile && activeProfile.ourDateId) {
+                const pairId = OurDateStore.getPairId(user.id, activeProfile.ourDateId);
+                OurDateStore.sendFirebaseMessage(pairId, user.id, text);
+            }
+            chatInput.value = "";
+            renderMessages(true);
+            renderList();
+
+            if (peerConns[activeId] && peerConns[activeId].open) {
+                peerConns[activeId].send({ type: "chat_message", text });
+                return;
+            }
+            if (isFirebaseOnline && activeProfile && activeProfile.isRemote) return;
+
+            const replyingTo = activeId;
+            const typingEl = document.createElement("div");
+            typingEl.className = "od-typing";
+            typingEl.innerHTML = "<span></span><span></span><span></span>";
+            msgBox.appendChild(typingEl);
+            msgBox.scrollTop = msgBox.scrollHeight;
+
+            setTimeout(() => {
+                typingEl.remove();
+                const profile = findProfileById(replyingTo);
+                const pool = (profile && profile.replies) || ["Haha seru banget! Cerita lagi dong 😊"];
+                const reply = pool[Math.floor(Math.random() * pool.length)];
+                OurDateStore.receiveReply(replyingTo, reply, activeId !== replyingTo);
+                if (activeId === replyingTo) renderMessages();
+                renderList();
+                updateNavBadges();
+            }, 1200);
+        });
+
+        if (searchInput) {
+            searchInput.addEventListener("input", renderSearch);
+            if (requestedSearch) { searchInput.value = requestedSearch; renderSearch(); }
+        }
+
+        if (isFirebaseOnline) {
+            unsubRequests = OurDateStore.subscribeRequests(user.id, (reqs) => {
+                reqs.forEach((r) => {
+                    if (r && r.id && r.id !== user.id) {
+                        OurDateStore.registerPeerContact({
+                            id: r.id,
+                            ourDateId: r.ourDateId || r.id,
+                            username: r.username || `@${r.id}`,
+                            name: r.name || r.id,
+                            photo: r.photo || "./assets/images/date-logo.png",
+                            status: "online",
+                            statusLabel: "Online (Firebase)",
+                            isRemote: true
+                        });
+                        OurDateStore.registerIncomingRequest(r);
+                    }
+                });
+                updateNavBadges();
+                renderRequests();
+            });
+        }
+
+        renderRequests();
+        renderList();
+        if (activeId) {
+            OurDateStore.markChatRead(activeId);
+            updateNavBadges();
+            renderList();
+            renderMessages();
+        }
+        initPeerJS();
+
+        window.addEventListener("beforeunload", () => {
+            if (unsubRequests) unsubRequests();
+            if (unsubMessages) unsubMessages();
+            endInChatCall();
+            if (peer) peer.destroy();
+        });
+    }
+
+    // --------------------------------------------------------
+    // Page: Profile
+    // --------------------------------------------------------
+    function initProfilePage() {
+        const form = document.getElementById("profileForm");
+        if (!form) return;
+
+        const { user } = OurDateStore.getState();
+        const idText = document.getElementById("profileOurDateId");
+        const usernameText = document.getElementById("profileUsername");
+        const copyBtn = document.getElementById("copyOurDateIdBtn");
+        const preview = document.getElementById("profileAvatarPreview");
+        const photoInput = document.getElementById("profilePhotoInput");
+        const firstName = document.getElementById("firstName");
+        const lastName = document.getElementById("lastName");
+        const age = document.getElementById("userAge");
+        const city = document.getElementById("userCity");
+        const job = document.getElementById("userJob");
+        const bio = document.getElementById("userBio");
+        const interestWrap = document.getElementById("interestChips");
+
+        let selectedInterests = [...(user.interests || [])];
+        let avatarData = user.avatar || "./assets/images/date-logo.png";
+
+        if (idText) idText.textContent = user.ourDateId;
+        if (usernameText) usernameText.textContent = user.username;
+        if (copyBtn) copyBtn.addEventListener("click", () => copyText(user.ourDateId, `OurDate ID ${user.ourDateId} disalin!`));
+
+        preview.src = avatarData;
+        firstName.value = user.firstName;
+        lastName.value = user.lastName;
+        age.value = user.age;
+        city.value = user.city;
+        job.value = user.job || "";
+        bio.value = user.bio;
+
+        function renderInterests() {
+            interestWrap.innerHTML = OurDateData.allInterests.map((tag) => {
+                const active = selectedInterests.includes(tag);
+                return `<button type="button" class="btn btn-sm od-pill ${active ? "od-btn-primary" : "od-badge-neutral border-0"}" data-tag="${tag}">${tag}</button>`;
+            }).join("");
+            interestWrap.querySelectorAll("[data-tag]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    const tag = btn.dataset.tag;
+                    selectedInterests = selectedInterests.includes(tag)
+                        ? selectedInterests.filter((t) => t !== tag)
+                        : [...selectedInterests, tag];
+                    renderInterests();
+                });
+            });
+        }
+
+        photoInput.addEventListener("change", () => {
+            const file = photoInput.files && photoInput.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => { avatarData = ev.target.result; preview.src = avatarData; };
+            reader.readAsDataURL(file);
+        });
+
+        form.addEventListener("submit", (e) => {
+            e.preventDefault();
+            OurDateStore.updateProfile({
+                firstName: firstName.value.trim() || "Raka",
+                lastName: lastName.value.trim(),
+                age: Number(age.value) || 24,
+                city: city.value.trim() || "Manado",
+                job: job.value.trim(),
+                bio: bio.value.trim(),
+                interests: selectedInterests,
+                avatar: avatarData
+            });
+            syncUserMini();
+            showToast("Profil berhasil diperbarui!", "success");
+        });
+
+        renderInterests();
+    }
+
+    // --------------------------------------------------------
+    // Page: Settings
+    // --------------------------------------------------------
+    function initSettingsPage() {
+        const darkSwitch = document.getElementById("darkModeSwitch");
+        if (!darkSwitch) return;
+
+        const { settings, location } = OurDateStore.getState();
+        const distSlider = document.getElementById("distanceSlider");
+        const distLabel = document.getElementById("distanceLabel");
+        const maxAgeSlider = document.getElementById("prefMaxAgeSlider");
+        const maxAgeLabel = document.getElementById("prefMaxAgeLabel");
+        const showOnline = document.getElementById("showOnlineStatus");
+        const showDistance = document.getElementById("showDistanceSwitch");
+        const notifMatch = document.getElementById("notifMatchSwitch");
+        const notifMessage = document.getElementById("notifMessageSwitch");
+        const saveBtn = document.getElementById("saveSettingsBtn");
+        const resetDemoBtn = document.getElementById("resetDemoBtn");
+        const geoBadge = document.getElementById("settingsGeoBadge");
+        const gpsResetBtn = document.getElementById("resetGpsBtn");
+        const gpsRefreshBtn = document.getElementById("refreshGpsBtn");
+
+        darkSwitch.checked = settings.theme === "dark";
+        distSlider.value = settings.maxDistance;
+        distLabel.textContent = settings.maxDistance;
+        maxAgeSlider.value = settings.maxAge;
+        maxAgeLabel.textContent = settings.maxAge;
+        showOnline.checked = settings.showOnline;
+        showDistance.checked = settings.showDistance;
+        notifMatch.checked = settings.notifMatch;
+        notifMessage.checked = settings.notifMessage;
+        updateGeoBadge(geoBadge, location);
+
+        darkSwitch.addEventListener("change", () => {
+            const next = darkSwitch.checked ? "dark" : "light";
+            OurDateStore.updateSettings({ theme: next, darkMode: darkSwitch.checked });
+            document.documentElement.setAttribute("data-theme", next);
+            showToast(next === "dark" ? "Mode gelap diaktifkan" : "Mode terang diaktifkan");
+        });
+
+        distSlider.addEventListener("input", () => { distLabel.textContent = distSlider.value; });
+        maxAgeSlider.addEventListener("input", () => { maxAgeLabel.textContent = maxAgeSlider.value; });
+
+        if (gpsResetBtn) {
+            gpsResetBtn.addEventListener("click", () => {
+                const loc = OurDateStore.resetLocation();
+                updateGeoBadge(geoBadge, loc);
+                showToast("Lokasi direset ke default (Manado).", "warning");
+            });
+        }
+        if (gpsRefreshBtn) {
+            gpsRefreshBtn.addEventListener("click", async () => {
+                gpsRefreshBtn.disabled = true;
+                const loc = await OurDateGeo.detectLocation();
+                updateGeoBadge(geoBadge, loc);
+                gpsRefreshBtn.disabled = false;
+                showToast(loc.source === "gps" ? "Lokasi GPS berhasil diperbarui!" : "Akses GPS tidak tersedia, memakai Manado.");
+            });
+        }
+
+        saveBtn.addEventListener("click", () => {
+            OurDateStore.updateSettings({
+                maxDistance: Number(distSlider.value),
+                maxAge: Number(maxAgeSlider.value),
+                showOnline: showOnline.checked,
+                showDistance: showDistance.checked,
+                notifMatch: notifMatch.checked,
+                notifMessage: notifMessage.checked
+            });
+            OurDateStore.setFilters({ maxDistanceKm: Number(distSlider.value) });
+            showToast("Pengaturan berhasil disimpan!", "success");
+        });
+
+        resetDemoBtn.addEventListener("click", () => {
+            OurDateStore.loginAsGuest();
+            applyTheme();
+            syncUserMini();
+            updateNavBadges();
+            updateGeoBadge(geoBadge, OurDateStore.getState().location);
+            showToast("Data demo telah direset ke awal.", "warning");
+        });
+    }
+
+    // --------------------------------------------------------
+    // Page: Login & Account Registry (ourdate_accounts_v2)
+    // --------------------------------------------------------
+    function initLoginPage() {
+        const guestBtn = document.getElementById("guestLoginBtn");
+        if (!guestBtn) return;
+
+        const errorBox = document.getElementById("loginErrorBox");
+        const loginIdentifier = document.getElementById("loginIdentifier");
+        const loginPassword = document.getElementById("loginPassword");
+        const savedAccountsList = document.getElementById("savedAccountsList");
+        const previewId = document.getElementById("generatedIdPreview");
+
+        // Always keep login input clean (fix duplicated ID string bug)
+        if (loginIdentifier) loginIdentifier.value = "";
+        if (loginPassword) loginPassword.value = "";
+
+        let pendingId = OurDateStore.generateOurDateId();
+        if (previewId) previewId.textContent = pendingId;
+
+        function showErr(msg) {
+            if (!errorBox) return;
+            errorBox.textContent = msg;
+            errorBox.classList.remove("d-none");
+        }
+        function clearErr() {
+            if (errorBox) errorBox.classList.add("d-none");
+        }
+
+        function renderSavedAccounts() {
+            if (!savedAccountsList) return;
+            const accounts = OurDateStore.getAccounts();
+            savedAccountsList.innerHTML = accounts.map((a) => `
+                <button type="button" class="od-account-chip" data-quick-account="${escapeHtml(a.id)}">
+                    <img src="${a.avatar || "./assets/images/date-logo.png"}" alt="${escapeHtml(a.name)}">
+                    <div>
+                        <div class="fw-bold lh-sm">${escapeHtml(a.name)}</div>
+                        <div class="text-od-muted font-monospace" style="font-size:0.72rem;">${escapeHtml(a.id)} · ${a.gender === "wanita" ? "Wanita" : "Pria"}</div>
+                    </div>
+                </button>
+            `).join("");
+
+            savedAccountsList.querySelectorAll("[data-quick-account]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    OurDateStore.loginById(btn.dataset.quickAccount);
+                    window.location.href = "index.html";
+                });
+            });
+        }
+
+        const regenBtn = document.getElementById("regenIdBtn");
+        if (regenBtn) {
+            regenBtn.addEventListener("click", () => {
+                pendingId = OurDateStore.generateOurDateId();
+                if (previewId) previewId.textContent = pendingId;
+            });
+        }
+
+        guestBtn.addEventListener("click", () => {
+            OurDateStore.loginAsGuest();
+            window.location.href = "index.html";
+        });
+
+        const loginForm = document.getElementById("loginForm");
+        if (loginForm) {
+            loginForm.addEventListener("submit", async (e) => {
+                e.preventDefault();
+                clearErr();
+                const res = await OurDateStore.loginWithCredentialsAsync(loginIdentifier.value, loginPassword.value);
+                if (!res.ok) {
+                    showErr(res.error);
+                    return;
+                }
+                window.location.href = "index.html";
+            });
+        }
+
+        const registerForm = document.getElementById("registerForm");
+        if (registerForm) {
+            registerForm.addEventListener("submit", (e) => {
+                e.preventDefault();
+                clearErr();
+                OurDateStore.registerAccount({
+                    id: pendingId,
+                    name: document.getElementById("regName").value,
+                    username: document.getElementById("regUsername").value,
+                    gender: document.getElementById("regGender").value,
+                    age: document.getElementById("regAge").value,
+                    city: document.getElementById("regCity").value,
+                    password: document.getElementById("regPassword").value
+                });
+                window.location.href = "index.html";
+            });
+        }
+
+        renderSavedAccounts();
+    }
+
+    if (window.OurDateStore) applyTheme();
+
+    document.addEventListener("DOMContentLoaded", function () {
+        applyTheme();
+        renderNavigation();
+
+        const page = getActivePage();
+        if (page !== "login" && window.OurDateStore) {
+            OurDateStore.initPresence();
+            OurDateStore.syncUserToFirebase(OurDateStore.getSession());
+        }
+        if (page === "index") initIndexPage();
+        if (page === "explore") initExplorePage();
+        if (page === "matches") initMatchesPage();
+        if (page === "vc" && window.OurDateVC) OurDateVC.initPage();
+        if (page === "chat") initChatPage();
+        if (page === "profile") initProfilePage();
+        if (page === "settings") initSettingsPage();
+        if (page === "login") initLoginPage();
+    });
+
+    return {
+        showToast,
+        updateNavBadges,
+        copyText
+    };
+})();

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OurDate - Chat</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="./assets/css/style.css">
+</head>
+
+<body data-page="chat">
+    <div id="odMobileHeader"></div>
+
+    <div class="od-shell">
+        <aside id="odSidebar"></aside>
+
+        <main class="od-main">
+            <div class="container-fluid px-0">
+                <!-- User OurDate ID + Single Unified Search Bar -->
+                <section class="od-card p-3 mb-3">
+                    <div class="row g-3 align-items-center">
+                        <div class="col-md-4 d-flex flex-wrap align-items-center gap-2">
+                            <span class="small text-od-muted fw-semibold">ID Kamu:</span>
+                            <span class="od-id-pill" id="chatMyOurDateId">OD-4921</span>
+                            <button type="button" class="btn btn-sm od-btn-outline py-1 px-2" id="chatCopyIdBtn"
+                                title="Salin ID">
+                                <i class="bi bi-clipboard"></i>
+                            </button>
+                            <span class="small text-od-muted d-inline-flex align-items-center gap-1"
+                                id="peerStatusBadge">
+                                <i class="bi bi-wifi"></i> Online
+                            </span>
+                        </div>
+                        <div class="col-md-8">
+                            <div class="input-group">
+                                <span class="input-group-text"><i class="bi bi-search"></i></span>
+                                <input type="text" id="chatSearchInput" class="form-control"
+                                    placeholder="Cari Nama, Username, atau OurDate ID (OD-XXXX)...">
+                            </div>
+                        </div>
+                    </div>
+                    <div id="chatSearchResults" class="mt-2"></div>
+                </section>
+
+                <!-- Chat Main Grid -->
+                <div class="row g-3 od-chat-layout">
+                    <!-- Left Sidebar -->
+                    <section class="col-lg-4 h-100">
+                        <div class="od-card p-3 h-100 d-flex flex-column">
+                            <ul class="nav nav-pills nav-fill mb-3 bg-body-tertiary rounded-pill p-1" role="tablist">
+                                <li class="nav-item" role="presentation">
+                                    <button class="nav-link active rounded-pill small fw-semibold py-1"
+                                        data-bs-toggle="pill" data-bs-target="#tabChats" type="button" role="tab">
+                                        Obrolan
+                                    </button>
+                                </li>
+                                <li class="nav-item" role="presentation">
+                                    <button
+                                        class="nav-link rounded-pill small fw-semibold py-1 d-inline-flex align-items-center justify-content-center gap-1"
+                                        data-bs-toggle="pill" data-bs-target="#tabRequests" type="button" role="tab">
+                                        Permintaan Masuk
+                                        <span class="badge rounded-pill bg-danger" id="incomingReqBadge"
+                                            style="display:none;">0</span>
+                                    </button>
+                                </li>
+                            </ul>
+
+                            <div class="tab-content flex-grow-1 overflow-auto">
+                                <div class="tab-pane fade show active" id="tabChats" role="tabpanel">
+                                    <div class="d-flex flex-column gap-1" id="chatMatchList"></div>
+                                </div>
+                                <div class="tab-pane fade" id="tabRequests" role="tabpanel">
+                                    <div id="chatRequestsList"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Right Conversation Panel -->
+                    <section class="col-lg-8 h-100">
+                        <div class="od-card od-chat-panel">
+                            <div class="d-flex align-items-center justify-content-between p-3 border-bottom gap-2">
+                                <div class="d-flex align-items-center gap-3 overflow-hidden">
+                                    <img src="./assets/images/putri.jpg" id="chatActiveAvatar" alt="Avatar"
+                                        class="rounded-circle object-fit-cover flex-shrink-0"
+                                        style="width:44px;height:44px;">
+                                    <div class="overflow-hidden">
+                                        <div class="fw-bold text-truncate" id="chatActiveName">Pilih Match</div>
+                                        <div class="small text-od-muted d-flex align-items-center gap-1">
+                                            <span class="od-status-dot status-online" id="chatActiveDot"></span>
+                                            <span id="chatActiveStatus">Online</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                                    <button type="button"
+                                        class="btn btn-sm od-btn-outline d-inline-flex align-items-center gap-1"
+                                        id="chatVoiceCallBtn" title="Voice Call">
+                                        <i class="bi bi-telephone-fill"></i>
+                                        <span class="d-none d-sm-inline">Call</span>
+                                    </button>
+                                    <button type="button"
+                                        class="btn btn-sm od-btn-primary d-inline-flex align-items-center gap-1"
+                                        id="chatVideoCallBtn" title="Video Call">
+                                        <i class="bi bi-camera-video-fill"></i>
+                                        <span class="d-none d-sm-inline">VC</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="od-chat-messages" id="chatMessages"></div>
+
+                            <div class="p-3 border-top position-relative">
+                                <div class="od-emoji-picker" id="emojiPicker">
+                                    <div class="od-emoji-grid"></div>
+                                </div>
+                                <form id="chatForm" class="d-flex align-items-center gap-2">
+                                    <button type="button" class="btn od-badge-neutral border-0 rounded-circle"
+                                        id="emojiToggleBtn" style="width:42px;height:42px;" title="Emoji">
+                                        <i class="bi bi-emoji-smile fs-5"></i>
+                                    </button>
+                                    <input type="text" id="chatInput" class="form-control od-pill px-3"
+                                        placeholder="Tulis pesan..." autocomplete="off">
+                                    <button type="submit"
+                                        class="btn od-btn-primary d-inline-flex align-items-center justify-content-center"
+                                        style="width:44px;height:42px;padding:0;" title="Kirim">
+                                        <i class="bi bi-send-fill"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- In-Chat Voice & Video Call Modal -->
+    <div class="modal fade" id="inChatCallModal" data-bs-backdrop="static" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content rounded-4 border-0 shadow-lg overflow-hidden">
+                <div class="modal-header border-0 pb-0">
+                    <div>
+                        <h5 class="modal-title fw-bold" id="callModalTitle">Voice Call</h5>
+                        <div class="small text-od-muted" id="callStatusText">Menghubungkan...</div>
+                    </div>
+                    <span class="od-badge-soft font-monospace" id="callTimer">00:00</span>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="od-call-stage" id="callStage">
+                        <div id="callAudioView" class="text-center p-4">
+                            <img src="./assets/images/putri.jpg" id="callPartnerAvatar" alt="Partner"
+                                class="od-call-avatar mb-3">
+                            <h4 class="fw-bold mb-1" id="callPartnerName">Putri Maharani</h4>
+                            <div class="small text-white-50" id="callMediaStatus">Meminta izin mikrofon...</div>
+                        </div>
+                        <video id="callRemoteVideo" autoplay playsinline class="od-call-remote-video d-none"></video>
+                        <audio id="callRemoteAudio" autoplay class="d-none"></audio>
+                        <video id="callLocalVideo" autoplay playsinline muted class="od-call-local-pip d-none"></video>
+                    </div>
+
+                    <div class="d-flex justify-content-center align-items-center gap-3 mt-3">
+                        <button type="button" class="vc-ctrl-btn" id="callMicToggle" title="Mute / Unmute">
+                            <i class="bi bi-mic-fill"></i>
+                        </button>
+                        <button type="button" class="vc-ctrl-btn d-none" id="callCamToggle" title="Kamera On / Off">
+                            <i class="bi bi-camera-video-fill"></i>
+                        </button>
+                        <button type="button" class="vc-ctrl-btn od-call-hangup" id="callHangupBtn"
+                            title="Tutup Panggilan">
+                            <i class="bi bi-telephone-x-fill"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <nav id="odBottomNav"></nav>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script src="./assets/js/firebase-config.js"></script>
+    <script src="./assets/js/data.js"></script>
+    <script src="./assets/js/geo.js"></script>
+    <script src="./assets/js/store.js"></script>
+    <script src="./assets/js/vc.js"></script>
+    <script src="./assets/js/app.js"></script>
+</body>
+
+</html>

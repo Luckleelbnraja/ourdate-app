@@ -42,11 +42,15 @@ window.OurDateStore = (function () {
     }
 
     function cleanUsername(raw) {
-        return String(raw || "").trim().toLowerCase().replace(/^@+/, "");
+        return String(raw || "").trim().replace(/^@+/, "");
+    }
+
+    function cleanUsernameKey(raw) {
+        return cleanUsername(raw).toLowerCase();
     }
 
     function isValidUsername(u) {
-        return /^[a-z0-9_]{3,20}$/.test(cleanUsername(u));
+        return /^[a-zA-Z0-9_]{3,20}$/.test(cleanUsername(u));
     }
 
     function validatePasswordStrength(password) {
@@ -66,7 +70,7 @@ window.OurDateStore = (function () {
     }
 
     async function hashPassword(username, password) {
-        const data = `${cleanUsername(username)}:${String(password || "")}`;
+        const data = `${cleanUsernameKey(username)}:${String(password || "")}`;
         if (window.crypto && crypto.subtle) {
             const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data));
             return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -83,15 +87,15 @@ window.OurDateStore = (function () {
     function normalizeAccount(acc) {
         const name = (acc.name || `${acc.firstName || ""} ${acc.lastName || ""}`.trim() || "Pengguna").trim();
         const parts = name.split(/\s+/);
-        const uClean = cleanUsername(acc.username || acc.id || "user");
-        const id = uClean || "user";
+        const uDisplay = cleanUsername(acc.username || acc.id || "user");
+        const id = cleanUsernameKey(uDisplay) || "user";
         return {
             id,
             ourDateId: id,
             name,
             firstName: parts[0] || "Pengguna",
             lastName: parts.slice(1).join(" "),
-            username: `@${id}`,
+            username: `@${uDisplay || id}`,
             gender: acc.gender === "wanita" ? "wanita" : "pria",
             age: Number(acc.age) || 23,
             city: (acc.city || "Manado").trim(),
@@ -138,7 +142,7 @@ window.OurDateStore = (function () {
     }
 
     function getPairId(idA, idB) {
-        return [cleanUsername(idA), cleanUsername(idB)].sort().join("__");
+        return [cleanUsernameKey(idA), cleanUsernameKey(idB)].sort().join("__");
     }
 
     function syncUserToFirebase(account) {
@@ -181,7 +185,7 @@ window.OurDateStore = (function () {
     function fetchPresenceById(accountId) {
         const db = getDb();
         if (!db || !accountId) return Promise.resolve(null);
-        return db.ref(`presence/${cleanUsername(accountId)}`).once("value")
+        return db.ref(`presence/${cleanUsernameKey(accountId)}`).once("value")
             .then((snap) => snap.val() || null)
             .catch(() => null);
     }
@@ -189,7 +193,7 @@ window.OurDateStore = (function () {
     function removePresence(accountId) {
         const db = getDb();
         if (!db || !accountId) return;
-        db.ref(`presence/${cleanUsername(accountId)}`).remove().catch(() => {});
+        db.ref(`presence/${cleanUsernameKey(accountId)}`).remove().catch(() => {});
     }
 
     function subscribeUsers(onUsers) {
@@ -220,25 +224,25 @@ window.OurDateStore = (function () {
     function fetchFirebaseUserById(id) {
         const db = getDb();
         if (!db || !id) return Promise.resolve(null);
-        return db.ref(`users/${cleanUsername(id)}`).once("value")
+        return db.ref(`users/${cleanUsernameKey(id)}`).once("value")
             .then((snap) => snap.val() || null)
             .catch(() => null);
     }
 
     async function isUsernameTaken(username) {
-        const u = cleanUsername(username);
-        if (!u) return true;
-        if (getAccounts().some((a) => a.id === u)) return true;
-        const remote = await fetchFirebaseUserById(u);
+        const uKey = cleanUsernameKey(username);
+        if (!uKey) return true;
+        if (getAccounts().some((a) => a.id === uKey)) return true;
+        const remote = await fetchFirebaseUserById(uKey);
         return !!remote;
     }
 
     function sendFirebaseRequest(targetId, senderUser, message) {
         const db = getDb();
         if (!db || !targetId || !senderUser) return;
-        db.ref(`requests/${cleanUsername(targetId)}/${cleanUsername(senderUser.id)}`).set({
-            id: cleanUsername(senderUser.id),
-            ourDateId: cleanUsername(senderUser.id),
+        db.ref(`requests/${cleanUsernameKey(targetId)}/${cleanUsernameKey(senderUser.id)}`).set({
+            id: cleanUsernameKey(senderUser.id),
+            ourDateId: cleanUsernameKey(senderUser.id),
             name: senderUser.name,
             username: senderUser.username,
             photo: (senderUser.avatar && senderUser.avatar.length < 200000) ? senderUser.avatar : "./assets/images/date-logo.png",
@@ -251,13 +255,13 @@ window.OurDateStore = (function () {
     function removeFirebaseRequest(ownerId, senderId) {
         const db = getDb();
         if (!db || !ownerId || !senderId) return;
-        db.ref(`requests/${cleanUsername(ownerId)}/${cleanUsername(senderId)}`).remove().catch(() => {});
+        db.ref(`requests/${cleanUsernameKey(ownerId)}/${cleanUsernameKey(senderId)}`).remove().catch(() => {});
     }
 
     function subscribeRequests(ownerId, onChange) {
         const db = getDb();
         if (!db || !ownerId) return () => {};
-        const ref = db.ref(`requests/${cleanUsername(ownerId)}`);
+        const ref = db.ref(`requests/${cleanUsernameKey(ownerId)}`);
         const handler = (snap) => {
             const val = snap.val() || {};
             onChange(Object.values(val));
@@ -270,7 +274,7 @@ window.OurDateStore = (function () {
         const db = getDb();
         if (!db || !pairId || !text) return;
         db.ref(`chats/${pairId}/messages`).push({
-            senderId: cleanUsername(senderId),
+            senderId: cleanUsernameKey(senderId),
             text: text.trim(),
             time: formatTimeNow(),
             ts: Date.now()
@@ -309,6 +313,7 @@ window.OurDateStore = (function () {
     function createDefaultState(userObj) {
         const data = window.OurDateData || { initialChats: {}, defaultCoords: null };
         const user = userObj || getSession();
+        const userGender = user ? user.gender : "all";
         return {
             location: data.defaultCoords ? Object.assign({}, data.defaultCoords) : {
                 lat: 1.4748,
@@ -327,7 +332,7 @@ window.OurDateStore = (function () {
             peerContacts: {},
             filters: {
                 maxDistanceKm: 50,
-                targetGender: smartTargetGender(user.gender)
+                targetGender: smartTargetGender(userGender)
             },
             settings: {
                 darkMode: false,
@@ -398,24 +403,25 @@ window.OurDateStore = (function () {
 
     // ---- Accounts & Auth (Unique Username + Strong SHA-256 Password) ----
     async function registerAccount(info) {
-        const uClean = cleanUsername(info.username);
-        if (!isValidUsername(uClean)) {
-            return { ok: false, error: "Username hanya boleh huruf kecil, angka, dan underscore (_), minimal 3–20 karakter." };
+        const uDisplay = cleanUsername(info.username);
+        const uKey = cleanUsernameKey(uDisplay);
+        if (!isValidUsername(uDisplay)) {
+            return { ok: false, error: "Username hanya boleh huruf besar/kecil, angka, dan underscore (_), 3–20 karakter." };
         }
         const strength = validatePasswordStrength(info.password);
         if (!strength.ok) {
             return { ok: false, error: "Password harus minimal 8 karakter, ada huruf besar, huruf kecil, dan angka." };
         }
-        if (await isUsernameTaken(uClean)) {
-            return { ok: false, error: `Username "@${uClean}" sudah dipakai orang lain. Coba username lain.` };
+        if (await isUsernameTaken(uKey)) {
+            return { ok: false, error: `Username "@${uDisplay}" sudah dipakai orang lain. Coba username lain.` };
         }
 
-        const passwordHash = await hashPassword(uClean, info.password);
+        const passwordHash = await hashPassword(uKey, info.password);
         const accounts = getAccounts();
         const newAcc = normalizeAccount({
-            id: uClean,
+            id: uKey,
             name: info.name,
-            username: uClean,
+            username: uDisplay,
             gender: info.gender || "pria",
             age: info.age,
             city: info.city,
@@ -438,25 +444,26 @@ window.OurDateStore = (function () {
     }
 
     async function loginWithCredentialsAsync(identifier, password) {
-        const uClean = cleanUsername(identifier);
-        if (!uClean) return { ok: false, error: "Masukkan username kamu." };
+        const uDisplay = cleanUsername(identifier);
+        const uKey = cleanUsernameKey(uDisplay);
+        if (!uKey) return { ok: false, error: "Masukkan username kamu." };
         if (!password) return { ok: false, error: "Kata sandi wajib diisi untuk keamanan akun." };
 
-        let account = getAccounts().find((a) => a.id === uClean);
+        let account = getAccounts().find((a) => a.id === uKey);
         if (!account) {
-            const remote = await fetchFirebaseUserById(uClean);
+            const remote = await fetchFirebaseUserById(uKey);
             if (remote && remote.id) account = normalizeAccount(remote);
         }
 
         if (!account) {
-            return { ok: false, error: `Username "@${uClean}" tidak ditemukan.` };
+            return { ok: false, error: `Username "@${uDisplay}" tidak ditemukan.` };
         }
 
         if (!account.passwordHash) {
             return { ok: false, error: "Akun ini belum memiliki password. Silakan daftar ulang dengan username baru & password kuat." };
         }
 
-        const enteredHash = await hashPassword(uClean, password);
+        const enteredHash = await hashPassword(uKey, password);
         if (enteredHash !== account.passwordHash) {
             return { ok: false, error: "Kata sandi salah! Periksa kembali username dan kata sandi kamu." };
         }
@@ -731,6 +738,7 @@ window.OurDateStore = (function () {
         SESSION_KEY,
         STATE_KEY,
         cleanUsername,
+        cleanUsernameKey,
         isValidUsername,
         validatePasswordStrength,
         hashPassword,

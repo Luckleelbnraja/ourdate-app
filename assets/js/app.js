@@ -21,8 +21,13 @@ window.OurDateApp = (function () {
     }
 
     function applyTheme() {
-        const state = OurDateStore.getState();
-        document.documentElement.setAttribute("data-theme", state.settings.theme || "light");
+        try {
+            const state = OurDateStore.getState();
+            const theme = (state && state.settings && state.settings.theme) || "light";
+            document.documentElement.setAttribute("data-theme", theme);
+        } catch (e) {
+            document.documentElement.setAttribute("data-theme", "light");
+        }
     }
 
     function escapeHtml(str) {
@@ -1597,11 +1602,11 @@ window.OurDateApp = (function () {
             regUsername.addEventListener("input", () => {
                 const raw = OurDateStore.cleanUsername(regUsername.value);
                 if (!raw) {
-                    usernameHint.innerHTML = '<span class="text-od-muted">3–20 karakter (huruf kecil, angka, _).</span>';
+                    usernameHint.innerHTML = '<span class="text-od-muted">3–20 karakter (huruf besar/kecil, angka, _).</span>';
                     return;
                 }
                 if (!OurDateStore.isValidUsername(raw)) {
-                    usernameHint.innerHTML = '<span class="text-danger">Hanya huruf kecil, angka, dan underscore (_), 3–20 karakter.</span>';
+                    usernameHint.innerHTML = '<span class="text-danger">Hanya huruf besar/kecil, angka, dan underscore (_), 3–20 karakter.</span>';
                     return;
                 }
                 usernameHint.innerHTML = '<span class="text-od-muted">Memeriksa ketersediaan...</span>';

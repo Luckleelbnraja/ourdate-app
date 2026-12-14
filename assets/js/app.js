@@ -309,17 +309,41 @@ window.OurDateApp = (function () {
 
     const EMPTY_USERS_MSG = "Belum ada pengguna lain yang terdaftar. Buka di perangkat/tab lain dan daftar akun baru untuk menguji.";
     let liveFirebaseUsers = [];
+    let livePresenceMap = {};
+    const ONLINE_WINDOW_MS = 3 * 60 * 1000;
 
-    function deterministicOffset(idStr, salt) {
-        let h = salt || 7;
-        const s = String(idStr || "OD-0000");
-        for (let i = 0; i < s.length; i++) h = ((h * 31) + s.charCodeAt(i)) % 1000;
-        return ((h / 1000) - 0.5) * 0.25;
+    function isUserActuallyOnline(userId) {
+        const key = OurDateStore.cleanUsernameKey(userId);
+        const rec = livePresenceMap[key];
+        if (!rec || rec.status !== "online") return false;
+        return (Date.now() - Number(rec.lastSeen || 0)) < ONLINE_WINDOW_MS;
+    }
+
+    function formatLastSeen(userId) {
+        const key = OurDateStore.cleanUsernameKey(userId);
+        const rec = livePresenceMap[key];
+        if (!rec || !rec.lastSeen) return "Offline";
+        const mins = Math.floor((Date.now() - Number(rec.lastSeen)) / 60000);
+        if (mins < 3) return "Online";
+        if (mins < 60) return `Aktif ${mins} mnt lalu`;
+        const hrs = Math.floor(mins / 60);
+        if (hrs < 24) return `Aktif ${hrs} jam lalu`;
+        return "Offline";
+    }
+
+    function shuffleArray(arr) {
+        const out = [...arr];
+        for (let i = out.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [out[i], out[j]] = [out[j], out[i]];
+        }
+        return out;
     }
 
     function normalizeRemoteUser(u) {
         const rawUser = OurDateStore.cleanUsername(u.username || u.id || u.ourDateId || "");
         const id = OurDateStore.cleanUsernameKey(rawUser || u.id || u.ourDateId || "");
+        const online = isUserActuallyOnline(id);
         return {
             id,
             ourDateId: id,
@@ -332,12 +356,23 @@ window.OurDateApp = (function () {
             bio: u.bio || "Pengguna terdaftar OurDate.",
             interests: Array.isArray(u.interests) ? u.interests : [],
             photo: u.avatar || u.photo || "./assets/images/date-logo.png",
-            offsetLat: typeof u.offsetLat === "number" ? u.offsetLat : deterministicOffset(id, 13),
-            offsetLng: typeof u.offsetLng === "number" ? u.offsetLng : deterministicOffset(id, 29),
-            status: "online",
-            statusLabel: "Online",
+            lat: typeof u.lat === "number" ? u.lat : null,
+            lng: typeof u.lng === "number" ? u.lng : null,
+            locationSource: u.locationSource || null,
+            status: online ? "online" : "offline",
+            statusLabel: online ? "Online" : formatLastSeen(id),
             isRemote: true
         };
+    }
+
+    function refreshLiveStatuses() {
+        liveFirebaseUsers = liveFirebaseUsers.map((u) => {
+            const online = isUserActuallyOnline(u.id);
+            return Object.assign({}, u, {
+                status: online ? "online" : "offline",
+                statusLabel: online ? "Online" : formatLastSeen(u.id)
+            });
+        });
     }
 
     function getOtherRealUsers() {
@@ -476,11 +511,11 @@ window.OurDateApp = (function () {
         function resetFilters() {
             searchInput.value = "";
             interestSelect.value = "";
-            radiusInput.value = 100;
-            maxAgeInput.value = 40;
+            radiusInput.value = 2000;
+            maxAgeInput.value = 60;
             onlineOnlyCheck.checked = false;
             targetGender = "all";
-            OurDateStore.setFilters({ targetGender: "all", maxDistanceKm: 100 });
+            OurDateStore.setFilters({ targetGender: "all", maxDistanceKm: 2000 });
             syncGenderPills(genderPills, targetGender);
             render();
         }
@@ -488,8 +523,8 @@ window.OurDateApp = (function () {
         function render() {
             const q = (searchInput.value || "").trim().toLowerCase();
             const interest = interestSelect.value;
-            const maxRadius = Number(radiusInput.value || 50);
-            const maxAge = Number(maxAgeInput.value || 35);
+            const maxRadius = Number(radiusInput.value || 100);
+            const maxAge = Number(maxAgeInput.value || 40);
             const onlineOnly = onlineOnlyCheck.checked;
             const state = OurDateStore.getState();
 
@@ -505,11 +540,16 @@ window.OurDateApp = (function () {
                 if (targetGender !== "all" && p.gender !== targetGender) return false;
                 if (q && !`${p.name} ${p.ourDateId} ${p.username} ${p.job} ${p.bio}`.toLowerCase().includes(q)) return false;
                 if (interest && !p.interests.includes(interest)) return false;
-                if (distKm > maxRadius) return false;
+                if (distKm !== null && distKm > maxRadius) return false;
                 if (p.age > maxAge) return false;
                 if (onlineOnly && p.status !== "online") return false;
                 return true;
-            }).sort((a, b) => a.distKm - b.distKm);
+            }).sort((a, b) => {
+                if (a.distKm === null && b.distKm === null) return 0;
+                if (a.distKm === null) return 1;
+                if (b.distKm === null) return -1;
+                return a.distKm - b.distKm;
+            });
 
             if (countEl) countEl.textContent = `${enriched.length} profil ditemukan`;
 
@@ -630,6 +670,11 @@ window.OurDateApp = (function () {
             el.addEventListener("change", render);
         });
         resetBtn.addEventListener("click", resetFilters);
+        OurDateStore.subscribePresence((map) => {
+            livePresenceMap = map || {};
+            refreshLiveStatuses();
+            render();
+        });
         OurDateStore.subscribeUsers((list) => {
             liveFirebaseUsers = list.map(normalizeRemoteUser);
             render();
@@ -657,26 +702,36 @@ window.OurDateApp = (function () {
         let userCoords = OurDateGeo.getCachedOrFallback();
         const initFilters = OurDateStore.getState().filters;
         let targetGender = initFilters.targetGender || "all";
-        if (radiusSlider) radiusSlider.value = initFilters.maxDistanceKm || 50;
+        if (radiusSlider) radiusSlider.value = initFilters.maxDistanceKm || 100;
         let isAnimating = false;
+        let shuffledOrder = [];
 
         updateGeoBadge(geoBadge, userCoords);
         syncGenderPills(genderPills, targetGender);
 
         function getQueue() {
             const state = OurDateStore.getState();
-            const maxRadius = Number(radiusSlider ? radiusSlider.value : 50);
+            const activePassed = OurDateStore.getActivePassedSet();
+            const maxRadius = Number(radiusSlider ? radiusSlider.value : 100);
             OurDateStore.setFilters({ targetGender, maxDistanceKm: maxRadius });
             if (radiusLabel) radiusLabel.textContent = maxRadius;
 
-            return getOtherRealUsers()
+            const eligible = getOtherRealUsers()
                 .map((p) => ({ profile: p, distKm: OurDateGeo.getProfileDistance(p, userCoords) }))
                 .filter(({ profile: p, distKm }) => {
                     if (targetGender !== "all" && p.gender !== targetGender) return false;
-                    if (distKm > maxRadius) return false;
-                    return !state.passedIds.includes(p.id) && !state.likedIds.includes(p.id);
-                })
-                .sort((a, b) => a.distKm - b.distKm);
+                    if (distKm !== null && distKm > maxRadius) return false;
+                    return !activePassed.has(OurDateStore.cleanUsernameKey(p.id)) && !state.likedIds.includes(p.id);
+                });
+
+            // Keep shuffled random order without resetting already-swiped cards
+            const eligibleIds = new Set(eligible.map((e) => e.profile.id));
+            shuffledOrder = shuffledOrder.filter((id) => eligibleIds.has(id));
+            const missing = shuffleArray(eligible.filter((e) => !shuffledOrder.includes(e.profile.id)).map((e) => e.profile.id));
+            shuffledOrder = shuffledOrder.concat(missing);
+
+            const byId = new Map(eligible.map((e) => [e.profile.id, e]));
+            return shuffledOrder.map((id) => byId.get(id)).filter(Boolean);
         }
 
         function updateStats() {
@@ -726,18 +781,20 @@ window.OurDateApp = (function () {
                 `;
                 document.getElementById("resetFilterStackBtn").onclick = () => {
                     targetGender = "all";
-                    if (radiusSlider) radiusSlider.value = 100;
+                    if (radiusSlider) radiusSlider.value = 2000;
                     syncGenderPills(genderPills, targetGender);
-                    OurDateStore.setFilters({ targetGender: "all", maxDistanceKm: 100 });
-                    OurDateStore.resetPassed();
+                    OurDateStore.setFilters({ targetGender: "all", maxDistanceKm: 2000 });
+                    shuffledOrder = [];
                     actionsEl.classList.remove("d-none");
                     renderCard();
                 };
                 document.getElementById("reloadStackBtn").onclick = () => {
+                    // Only re-shuffle eligible cards; 24h passed/liked history is preserved
                     OurDateStore.resetPassed();
+                    shuffledOrder = shuffleArray(shuffledOrder);
                     actionsEl.classList.remove("d-none");
                     renderCard();
-                    showToast("Kartu profil dimuat ulang!");
+                    showToast("Urutan kartu diacak ulang (riwayat swipe 24 jam tetap terjaga).");
                 };
                 return;
             }
@@ -827,6 +884,11 @@ window.OurDateApp = (function () {
         document.getElementById("btnPass").addEventListener("click", () => triggerSwipe("pass"));
         document.getElementById("btnSuper").addEventListener("click", () => triggerSwipe("super"));
         document.getElementById("btnLike").addEventListener("click", () => triggerSwipe("like"));
+        OurDateStore.subscribePresence((map) => {
+            livePresenceMap = map || {};
+            refreshLiveStatuses();
+            renderCard();
+        });
         OurDateStore.subscribeUsers((list) => {
             liveFirebaseUsers = list.map(normalizeRemoteUser);
             renderCard();
@@ -863,30 +925,98 @@ window.OurDateApp = (function () {
         // In-Chat Call & VC elements
         const voiceCallBtn = document.getElementById("chatVoiceCallBtn");
         const videoCallBtn = document.getElementById("chatVideoCallBtn");
-        const deleteChatBtn = document.getElementById("chatDeleteBtn");
         const backBtn = document.getElementById("chatBackBtn");
-        const selectModeBtn = document.getElementById("chatSelectModeBtn");
-        const selectionBar = document.getElementById("chatSelectionBar");
-        const selectedCountEl = document.getElementById("chatSelectedCount");
-        const cancelSelectBtn = document.getElementById("chatCancelSelectBtn");
-        const deleteSelectedBtn = document.getElementById("chatDeleteSelectedBtn");
-        let selectMode = false;
-        let selectedIndices = new Set();
+        const replyBar = document.getElementById("chatReplyBar");
+        const replyAuthorEl = document.getElementById("chatReplyAuthor");
+        const replyTextEl = document.getElementById("chatReplyText");
+        const cancelReplyBtn = document.getElementById("chatCancelReplyBtn");
+        let activeReplyTo = null;
 
-        function updateSelectionUI() {
-            if (msgBox) msgBox.classList.toggle("od-select-mode", selectMode);
-            if (selectionBar) selectionBar.classList.toggle("show", selectMode);
-            if (selectedCountEl) selectedCountEl.textContent = `${selectedIndices.size} dipilih`;
-            if (selectModeBtn) selectModeBtn.classList.toggle("text-od-primary", selectMode);
+        function setReplyTarget(msg, profile) {
+            if (!msg || !msg.text) return;
+            const author = msg.sender === "me" ? "Kamu" : ((profile && profile.name) || "Partner");
+            activeReplyTo = { senderName: author, text: String(msg.text).slice(0, 120) };
+            if (replyAuthorEl) replyAuthorEl.textContent = author;
+            if (replyTextEl) replyTextEl.textContent = activeReplyTo.text;
+            if (replyBar) replyBar.classList.remove("d-none");
+            if (chatInput) chatInput.focus();
+        }
+
+        function clearReplyTarget() {
+            activeReplyTo = null;
+            if (replyBar) replyBar.classList.add("d-none");
+        }
+
+        if (cancelReplyBtn) cancelReplyBtn.addEventListener("click", clearReplyTarget);
+
+        function openMessageMenu(msg, idx, profile) {
+            const old = document.getElementById("odMsgMenuBackdrop");
+            if (old) old.remove();
+
+            const isMe = msg.sender === "me";
+            const backdrop = document.createElement("div");
+            backdrop.id = "odMsgMenuBackdrop";
+            backdrop.className = "od-msg-menu-backdrop";
+            backdrop.innerHTML = `
+                <div class="od-msg-menu" role="menu">
+                    <button type="button" data-act="reply"><i class="bi bi-reply-fill"></i> Balas</button>
+                    <button type="button" data-act="copy"><i class="bi bi-clipboard"></i> Salin</button>
+                    ${isMe ? '<button type="button" data-act="edit"><i class="bi bi-pencil-fill"></i> Edit</button>' : ""}
+                    <button type="button" class="danger" data-act="delete"><i class="bi bi-trash3-fill"></i> Hapus</button>
+                </div>
+            `;
+            document.body.appendChild(backdrop);
+
+            const close = () => backdrop.remove();
+            backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(); });
+
+            backdrop.querySelectorAll("[data-act]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    const act = btn.dataset.act;
+                    close();
+                    if (act === "reply") {
+                        setReplyTarget(msg, profile);
+                    } else if (act === "copy") {
+                        copyText(msg.text, "Pesan disalin!");
+                    } else if (act === "edit") {
+                        const updated = prompt("Edit pesan:", msg.text);
+                        if (updated === null) return;
+                        const clean = updated.trim();
+                        if (!clean) return;
+                        const st = OurDateStore.getState();
+                        const arr = st.chats[activeId] || [];
+                        if (arr[idx]) {
+                            arr[idx].text = clean;
+                            arr[idx].edited = true;
+                        }
+                        OurDateStore.saveState(st);
+                        if (isFirebaseOnline && profile && profile.ourDateId && msg.fbKey) {
+                            OurDateStore.editFirebaseMessage(OurDateStore.getPairId(user.id, profile.ourDateId), msg.fbKey, clean);
+                        }
+                        renderMessages(true);
+                        renderList();
+                        showToast("Pesan diperbarui.");
+                    } else if (act === "delete") {
+                        if (!confirm("Hapus pesan ini?")) return;
+                        const st = OurDateStore.getState();
+                        const arr = st.chats[activeId] || [];
+                        arr.splice(idx, 1);
+                        st.chats[activeId] = arr;
+                        OurDateStore.saveState(st);
+                        if (isFirebaseOnline && profile && profile.ourDateId && msg.fbKey) {
+                            OurDateStore.deleteFirebaseMessages(OurDateStore.getPairId(user.id, profile.ourDateId), [msg.fbKey]);
+                        }
+                        renderMessages(true);
+                        renderList();
+                        showToast("Pesan dihapus.");
+                    }
+                });
+            });
         }
 
         function exitSelectMode() {
-            selectMode = false;
-            selectedIndices.clear();
-            updateSelectionUI();
-            if (msgBox) {
-                msgBox.querySelectorAll(".od-chat-bubble-row.selected").forEach((r) => r.classList.remove("selected"));
-            }
+            const old = document.getElementById("odMsgMenuBackdrop");
+            if (old) old.remove();
         }
 
         function openMobileChatRoom() {
@@ -898,51 +1028,8 @@ window.OurDateApp = (function () {
         if (backBtn) {
             backBtn.addEventListener("click", () => {
                 exitSelectMode();
+                clearReplyTarget();
                 document.body.classList.remove("chat-room-open");
-            });
-        }
-        if (selectModeBtn) {
-            selectModeBtn.addEventListener("click", () => {
-                selectMode = !selectMode;
-                if (!selectMode) selectedIndices.clear();
-                updateSelectionUI();
-            });
-        }
-        if (cancelSelectBtn) {
-            cancelSelectBtn.addEventListener("click", exitSelectMode);
-        }
-        if (deleteSelectedBtn) {
-            deleteSelectedBtn.addEventListener("click", () => {
-                if (selectedIndices.size === 0) {
-                    showToast("Pilih minimal 1 pesan untuk dihapus.", "warning");
-                    return;
-                }
-                if (!confirm(`Hapus ${selectedIndices.size} pesan terpilih?`)) return;
-                const st = OurDateStore.getState();
-                const current = st.chats[activeId] || [];
-                const fbKeysToDelete = [];
-                const remaining = [];
-                current.forEach((m, idx) => {
-                    if (selectedIndices.has(idx)) {
-                        if (m.fbKey) fbKeysToDelete.push(m.fbKey);
-                    } else {
-                        remaining.push(m);
-                    }
-                });
-                st.chats[activeId] = remaining;
-                OurDateStore.saveState(st);
-
-                const activeProf = findProfileById(activeId);
-                if (isFirebaseOnline && activeProf && activeProf.ourDateId && fbKeysToDelete.length > 0) {
-                    const pairId = OurDateStore.getPairId(user.id, activeProf.ourDateId);
-                    OurDateStore.deleteFirebaseMessages(pairId, fbKeysToDelete);
-                }
-
-                const count = selectedIndices.size;
-                exitSelectMode();
-                renderMessages(true);
-                renderList();
-                showToast(`${count} pesan berhasil dihapus.`, "success");
             });
         }
         const callModalEl = document.getElementById("inChatCallModal");
@@ -975,8 +1062,18 @@ window.OurDateApp = (function () {
         let unsubMessages = null;
         const isFirebaseOnline = !!(window.OurDateStore && OurDateStore.getDb());
 
-        // Subscribe to real Firebase /users in real time (excluding current user)
+        // Subscribe to real Firebase /users and /presence in real time
         if (isFirebaseOnline) {
+            OurDateStore.subscribePresence((map) => {
+                livePresenceMap = map || {};
+                refreshLiveStatuses();
+                renderList();
+                const prof = findProfileById(activeId);
+                if (prof && activeStatus && activeDot) {
+                    activeStatus.textContent = prof.statusLabel || "Offline";
+                    activeDot.className = `od-status-dot status-${prof.status || "offline"}`;
+                }
+            });
             OurDateStore.subscribeUsers((list) => {
                 liveFirebaseUsers = list.map(normalizeRemoteUser);
                 remoteUsers = getOtherRealUsers();
@@ -1179,30 +1276,6 @@ window.OurDateApp = (function () {
 
         if (voiceCallBtn) voiceCallBtn.addEventListener("click", () => startInChatCall("audio"));
         if (videoCallBtn) videoCallBtn.addEventListener("click", () => startInChatCall("video"));
-        if (deleteChatBtn) {
-            deleteChatBtn.addEventListener("click", () => {
-                const profile = findProfileById(activeId);
-                if (!profile) {
-                    showToast("Pilih obrolan yang ingin dihapus.", "warning");
-                    return;
-                }
-                if (!confirm(`Hapus seluruh riwayat chat dengan ${profile.name}?`)) return;
-                const st = OurDateStore.getState();
-                st.chats[activeId] = [];
-                st.unreadCounts[activeId] = 0;
-                OurDateStore.saveState(st);
-
-                const db = OurDateStore.getDb();
-                if (db && profile.ourDateId) {
-                    const pairId = OurDateStore.getPairId(user.id, profile.ourDateId);
-                    db.ref(`chats/${pairId}/messages`).remove().catch(() => {});
-                }
-                renderMessages(true);
-                renderList();
-                updateNavBadges();
-                showToast(`Riwayat chat dengan ${profile.name} dihapus.`, "success");
-            });
-        }
         if (callHangupBtn) callHangupBtn.addEventListener("click", endInChatCall);
         if (callModalEl) callModalEl.addEventListener("hidden.bs.modal", () => {
             if (callStream || callTimerId || activeMediaCall) endInChatCall();
@@ -1484,6 +1557,8 @@ window.OurDateApp = (function () {
                     sender: m.senderId === user.id ? "me" : "them",
                     text: m.text,
                     time: m.time || "",
+                    edited: !!m.edited,
+                    replyTo: m.replyTo || null,
                     read: true
                 }));
                 const st = OurDateStore.getState();
@@ -1504,9 +1579,9 @@ window.OurDateApp = (function () {
             }
             if (!skipSubscribe) bindFirebaseMessages(profile);
             activeAvatar.src = profile.photo || "./assets/images/date-logo.png";
-            activeName.textContent = `${profile.name} (${profile.ourDateId})`;
-            activeStatus.textContent = profile.statusLabel || "Online";
-            activeDot.className = `od-status-dot status-${profile.status || "online"}`;
+            activeName.textContent = profile.name;
+            activeStatus.textContent = profile.statusLabel || "Offline";
+            activeDot.className = `od-status-dot status-${profile.status || "offline"}`;
 
             const thread = OurDateStore.getState().chats[activeId] || [];
             if (thread.length === 0) {
@@ -1520,35 +1595,80 @@ window.OurDateApp = (function () {
             }
             msgBox.innerHTML = thread.map((m, idx) => {
                 const isMe = m.sender === "me";
-                const isSelected = selectedIndices.has(idx);
+                const quoteHtml = m.replyTo && m.replyTo.text
+                    ? `<div class="od-bubble-quote"><div class="fw-bold">${escapeHtml(m.replyTo.senderName || "")}</div><div class="text-truncate">${escapeHtml(m.replyTo.text)}</div></div>`
+                    : "";
                 return `
-                    <div class="od-chat-bubble-row ${isMe ? "me" : "them"} ${isSelected ? "selected" : ""}" data-msg-idx="${idx}">
-                        ${isMe ? '<span class="od-msg-check"><i class="bi bi-check"></i></span>' : ""}
+                    <div class="od-chat-bubble-row ${isMe ? "me" : "them"}" data-msg-idx="${idx}">
                         <div class="od-chat-bubble ${isMe ? "sent" : "received"}">
-                            ${escapeHtml(m.text)}
-                            <span class="od-bubble-meta">${escapeHtml(m.time)} ${isMe ? '<i class="bi bi-check2-all ms-1"></i>' : ""}</span>
+                            ${quoteHtml}
+                            <div>${escapeHtml(m.text)}</div>
+                            <span class="od-bubble-meta">${m.edited ? "diedit · " : ""}${escapeHtml(m.time)} ${isMe ? '<i class="bi bi-check2-all ms-1"></i>' : ""}</span>
                         </div>
-                        ${!isMe ? '<span class="od-msg-check"><i class="bi bi-check"></i></span>' : ""}
                     </div>
                 `;
             }).join("");
 
+            // WhatsApp-style gestures: long-press (500ms) / right-click for menu, swipe-right to reply
             msgBox.querySelectorAll("[data-msg-idx]").forEach((row) => {
-                row.addEventListener("click", () => {
-                    if (!selectMode) return;
-                    const idx = Number(row.dataset.msgIdx);
-                    if (selectedIndices.has(idx)) {
-                        selectedIndices.delete(idx);
-                        row.classList.remove("selected");
-                    } else {
-                        selectedIndices.add(idx);
-                        row.classList.add("selected");
+                const idx = Number(row.dataset.msgIdx);
+                const msg = thread[idx];
+                const bubble = row.querySelector(".od-chat-bubble");
+                if (!msg || !bubble) return;
+
+                let pressTimer = null;
+                let startX = 0;
+                let startY = 0;
+                let swiped = false;
+
+                bubble.addEventListener("contextmenu", (e) => {
+                    e.preventDefault();
+                    openMessageMenu(msg, idx, profile);
+                });
+
+                bubble.addEventListener("touchstart", (e) => {
+                    const t = e.touches[0];
+                    startX = t.clientX;
+                    startY = t.clientY;
+                    swiped = false;
+                    pressTimer = setTimeout(() => {
+                        if (!swiped) {
+                            if (navigator.vibrate) try { navigator.vibrate(25); } catch (er) {}
+                            openMessageMenu(msg, idx, profile);
+                        }
+                    }, 500);
+                }, { passive: true });
+
+                bubble.addEventListener("touchmove", (e) => {
+                    const t = e.touches[0];
+                    const dx = t.clientX - startX;
+                    const dy = Math.abs(t.clientY - startY);
+                    if (Math.abs(dx) > 10 || dy > 10) {
+                        clearTimeout(pressTimer);
                     }
-                    updateSelectionUI();
+                    if (dx > 12 && dy < 30) {
+                        swiped = true;
+                        const shift = Math.min(dx, 70);
+                        bubble.style.transform = `translateX(${shift}px)`;
+                    }
+                }, { passive: true });
+
+                bubble.addEventListener("touchend", (e) => {
+                    clearTimeout(pressTimer);
+                    const endX = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0].clientX : startX;
+                    bubble.style.transform = "";
+                    if (swiped && (endX - startX) > 55) {
+                        if (navigator.vibrate) try { navigator.vibrate(15); } catch (er) {}
+                        setReplyTarget(msg, profile);
+                    }
+                });
+
+                bubble.addEventListener("touchcancel", () => {
+                    clearTimeout(pressTimer);
+                    bubble.style.transform = "";
                 });
             });
-            updateSelectionUI();
-            if (!selectMode) msgBox.scrollTop = msgBox.scrollHeight;
+            msgBox.scrollTop = msgBox.scrollHeight;
         }
 
         function wirePeerConnection(conn) {
@@ -1635,13 +1755,15 @@ window.OurDateApp = (function () {
             const text = chatInput.value.trim();
             if (!text) return;
 
-            OurDateStore.sendMessage(activeId, text);
+            const replyCopy = activeReplyTo ? Object.assign({}, activeReplyTo) : null;
+            OurDateStore.sendMessage(activeId, text, replyCopy);
             const activeProfile = findProfileById(activeId);
             if (isFirebaseOnline && activeProfile && activeProfile.ourDateId) {
                 const pairId = OurDateStore.getPairId(user.id, activeProfile.ourDateId);
-                OurDateStore.sendFirebaseMessage(pairId, user.id, text);
+                OurDateStore.sendFirebaseMessage(pairId, user.id, text, replyCopy);
             }
             chatInput.value = "";
+            clearReplyTarget();
             renderMessages(true);
             renderList();
 
@@ -1815,37 +1937,24 @@ window.OurDateApp = (function () {
     }
 
     // --------------------------------------------------------
-    // Page: Settings
+    // Page: Settings (Dark Mode, Privacy, Notifications only)
     // --------------------------------------------------------
     function initSettingsPage() {
         const darkSwitch = document.getElementById("darkModeSwitch");
         if (!darkSwitch) return;
 
-        const { settings, location } = OurDateStore.getState();
-        const distSlider = document.getElementById("distanceSlider");
-        const distLabel = document.getElementById("distanceLabel");
-        const maxAgeSlider = document.getElementById("prefMaxAgeSlider");
-        const maxAgeLabel = document.getElementById("prefMaxAgeLabel");
+        const { settings } = OurDateStore.getState();
         const showOnline = document.getElementById("showOnlineStatus");
         const showDistance = document.getElementById("showDistanceSwitch");
         const notifMatch = document.getElementById("notifMatchSwitch");
         const notifMessage = document.getElementById("notifMessageSwitch");
         const saveBtn = document.getElementById("saveSettingsBtn");
-        const resetDemoBtn = document.getElementById("resetDemoBtn");
-        const geoBadge = document.getElementById("settingsGeoBadge");
-        const gpsResetBtn = document.getElementById("resetGpsBtn");
-        const gpsRefreshBtn = document.getElementById("refreshGpsBtn");
 
         darkSwitch.checked = settings.theme === "dark";
-        distSlider.value = settings.maxDistance;
-        distLabel.textContent = settings.maxDistance;
-        maxAgeSlider.value = settings.maxAge;
-        maxAgeLabel.textContent = settings.maxAge;
-        showOnline.checked = settings.showOnline;
-        showDistance.checked = settings.showDistance;
-        notifMatch.checked = settings.notifMatch;
-        notifMessage.checked = settings.notifMessage;
-        updateGeoBadge(geoBadge, location);
+        if (showOnline) showOnline.checked = settings.showOnline;
+        if (showDistance) showDistance.checked = settings.showDistance;
+        if (notifMatch) notifMatch.checked = settings.notifMatch;
+        if (notifMessage) notifMessage.checked = settings.notifMessage;
 
         darkSwitch.addEventListener("change", () => {
             const next = darkSwitch.checked ? "dark" : "light";
@@ -1854,47 +1963,17 @@ window.OurDateApp = (function () {
             showToast(next === "dark" ? "Mode gelap diaktifkan" : "Mode terang diaktifkan");
         });
 
-        distSlider.addEventListener("input", () => { distLabel.textContent = distSlider.value; });
-        maxAgeSlider.addEventListener("input", () => { maxAgeLabel.textContent = maxAgeSlider.value; });
-
-        if (gpsResetBtn) {
-            gpsResetBtn.addEventListener("click", () => {
-                const loc = OurDateStore.resetLocation();
-                updateGeoBadge(geoBadge, loc);
-                showToast("Lokasi direset ke default (Manado).", "warning");
+        if (saveBtn) {
+            saveBtn.addEventListener("click", () => {
+                OurDateStore.updateSettings({
+                    showOnline: showOnline ? showOnline.checked : true,
+                    showDistance: showDistance ? showDistance.checked : true,
+                    notifMatch: notifMatch ? notifMatch.checked : true,
+                    notifMessage: notifMessage ? notifMessage.checked : true
+                });
+                showToast("Pengaturan berhasil disimpan!", "success");
             });
         }
-        if (gpsRefreshBtn) {
-            gpsRefreshBtn.addEventListener("click", async () => {
-                gpsRefreshBtn.disabled = true;
-                const loc = await OurDateGeo.detectLocation();
-                updateGeoBadge(geoBadge, loc);
-                gpsRefreshBtn.disabled = false;
-                showToast(loc.source === "gps" ? "Lokasi GPS berhasil diperbarui!" : "Akses GPS tidak tersedia, memakai Manado.");
-            });
-        }
-
-        saveBtn.addEventListener("click", () => {
-            OurDateStore.updateSettings({
-                maxDistance: Number(distSlider.value),
-                maxAge: Number(maxAgeSlider.value),
-                showOnline: showOnline.checked,
-                showDistance: showDistance.checked,
-                notifMatch: notifMatch.checked,
-                notifMessage: notifMessage.checked
-            });
-            OurDateStore.setFilters({ maxDistanceKm: Number(distSlider.value) });
-            showToast("Pengaturan berhasil disimpan!", "success");
-        });
-
-        resetDemoBtn.addEventListener("click", () => {
-            OurDateStore.loginAsGuest();
-            applyTheme();
-            syncUserMini();
-            updateNavBadges();
-            updateGeoBadge(geoBadge, OurDateStore.getState().location);
-            showToast("Data demo telah direset ke awal.", "warning");
-        });
     }
 
     // --------------------------------------------------------

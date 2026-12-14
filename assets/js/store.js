@@ -148,6 +148,8 @@ window.OurDateStore = (function () {
     function syncUserToFirebase(account) {
         const db = getDb();
         if (!db || !account || !account.id) return;
+        const st = getAppState();
+        const loc = st.location || {};
         const safeUser = {
             id: account.id,
             ourDateId: account.id,
@@ -158,8 +160,13 @@ window.OurDateStore = (function () {
             city: account.city,
             job: account.job || "Member OurDate",
             bio: account.bio || "",
+            interests: Array.isArray(account.interests) ? account.interests : [],
             avatar: (account.avatar && account.avatar.length < 200000) ? account.avatar : "./assets/images/date-logo.png",
             passwordHash: account.passwordHash || "",
+            lat: typeof loc.lat === "number" ? loc.lat : null,
+            lng: typeof loc.lng === "number" ? loc.lng : null,
+            locationSource: loc.source || "fallback",
+            locationLabel: loc.label || account.city || "",
             updatedAt: Date.now()
         };
         db.ref(`users/${account.id}`).set(safeUser).catch(() => {});
@@ -170,16 +177,36 @@ window.OurDateStore = (function () {
         const user = account || getSession();
         if (!db || !user || !user.id) return;
         const ref = db.ref(`presence/${user.id}`);
-        ref.set({
-            id: user.id,
-            name: user.name,
-            peerId: `ourdate-${user.id}`,
-            status: "online",
-            lastSeen: Date.now()
-        }).catch(() => {});
-        try {
-            ref.onDisconnect().remove();
-        } catch (e) {}
+        const writeOnline = () => {
+            ref.set({
+                id: user.id,
+                name: user.name,
+                peerId: `ourdate-${user.id}`,
+                status: "online",
+                lastSeen: Date.now()
+            }).catch(() => {});
+        };
+        writeOnline();
+        try { ref.onDisconnect().remove(); } catch (e) {}
+
+        if (presenceHeartbeatId) clearInterval(presenceHeartbeatId);
+        presenceHeartbeatId = setInterval(() => {
+            if (document.visibilityState === "visible") writeOnline();
+        }, 60000);
+    }
+
+    function subscribePresence(onPresence) {
+        const db = getDb();
+        if (!db) {
+            onPresence({});
+            return () => {};
+        }
+        const ref = db.ref("presence");
+        const handler = (snap) => {
+            onPresence(snap.val() || {});
+        };
+        ref.on("value", handler);
+        return () => ref.off("value", handler);
     }
 
     function fetchPresenceById(accountId) {
@@ -270,15 +297,32 @@ window.OurDateStore = (function () {
         return () => ref.off("value", handler);
     }
 
-    function sendFirebaseMessage(pairId, senderId, text) {
+    function editFirebaseMessage(pairId, fbKey, newText) {
+        const db = getDb();
+        if (!db || !pairId || !fbKey) return;
+        db.ref(`chats/${pairId}/messages/${fbKey}`).update({
+            text: String(newText || "").trim(),
+            edited: true,
+            editedAt: Date.now()
+        }).catch(() => {});
+    }
+
+    function sendFirebaseMessage(pairId, senderId, text, replyTo) {
         const db = getDb();
         if (!db || !pairId || !text) return;
-        db.ref(`chats/${pairId}/messages`).push({
+        const payload = {
             senderId: cleanUsernameKey(senderId),
             text: text.trim(),
             time: formatTimeNow(),
             ts: Date.now()
-        }).catch(() => {});
+        };
+        if (replyTo && replyTo.text) {
+            payload.replyTo = {
+                senderName: replyTo.senderName || "",
+                text: String(replyTo.text).slice(0, 120)
+            };
+        }
+        db.ref(`chats/${pairId}/messages`).push(payload).catch(() => {});
     }
 
     function subscribeMessages(pairId, onMessages) {
@@ -322,6 +366,9 @@ window.OurDateStore = (function () {
         return "all";
     }
 
+    let presenceHeartbeatId = null;
+    const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
     function createDefaultState(userObj) {
         const data = window.OurDateData || { initialChats: {}, defaultCoords: null };
         const user = userObj || getSession();
@@ -335,6 +382,7 @@ window.OurDateStore = (function () {
             },
             likedIds: [],
             passedIds: [],
+            passedTimestamps: {},
             superLikedIds: [],
             matches: [],
             incomingRequests: [],
@@ -376,6 +424,7 @@ window.OurDateStore = (function () {
             location: Object.assign({}, fallback.location, parsed.location || {}),
             likedIds: Array.isArray(parsed.likedIds) ? parsed.likedIds : fallback.likedIds,
             passedIds: Array.isArray(parsed.passedIds) ? parsed.passedIds : fallback.passedIds,
+            passedTimestamps: parsed.passedTimestamps && typeof parsed.passedTimestamps === "object" ? parsed.passedTimestamps : {},
             superLikedIds: Array.isArray(parsed.superLikedIds) ? parsed.superLikedIds : fallback.superLikedIds,
             matches: Array.isArray(parsed.matches) ? parsed.matches : fallback.matches,
             incomingRequests: Array.isArray(parsed.incomingRequests) ? parsed.incomingRequests : fallback.incomingRequests,
@@ -625,16 +674,38 @@ window.OurDateStore = (function () {
 
     function passProfile(profileId) {
         const st = getAppState();
-        if (!st.passedIds.includes(profileId)) st.passedIds.push(profileId);
+        const key = cleanUsernameKey(profileId);
+        if (!st.passedIds.includes(key)) st.passedIds.push(key);
+        st.passedTimestamps[key] = Date.now();
         saveAppState(st);
         return getState();
     }
 
-    function resetPassed() {
+    function getActivePassedSet() {
         const st = getAppState();
-        st.passedIds = [];
-        st.likedIds = [];
-        saveAppState(st);
+        const now = Date.now();
+        const active = new Set();
+        let changed = false;
+        const cleanedTs = {};
+        Object.entries(st.passedTimestamps || {}).forEach(([id, ts]) => {
+            if (now - Number(ts) < ONE_DAY_MS) {
+                active.add(cleanUsernameKey(id));
+                cleanedTs[id] = ts;
+            } else {
+                changed = true;
+            }
+        });
+        if (changed) {
+            st.passedTimestamps = cleanedTs;
+            st.passedIds = Array.from(active);
+            saveAppState(st);
+        }
+        return active;
+    }
+
+    function resetPassed() {
+        // Keep 24-hour history intact — only clear expired (>24h) entries
+        getActivePassedSet();
         return getState();
     }
 
@@ -686,10 +757,11 @@ window.OurDateStore = (function () {
     }
 
     // ---- Messaging ----
-    function sendMessage(profileId, text) {
+    function sendMessage(profileId, text, replyTo) {
         const st = getAppState();
         if (!st.chats[profileId]) st.chats[profileId] = [];
         const msg = { sender: "me", text: text.trim(), time: formatTimeNow(), read: true };
+        if (replyTo && replyTo.text) msg.replyTo = replyTo;
         st.chats[profileId].push(msg);
         saveAppState(st);
         return msg;
@@ -769,8 +841,11 @@ window.OurDateStore = (function () {
         getPairId,
         syncUserToFirebase,
         initPresence,
+        subscribePresence,
         fetchPresenceById,
         removePresence,
+        getActivePassedSet,
+        editFirebaseMessage,
         fetchFirebaseUsers,
         subscribeUsers,
         fetchFirebaseUserById,

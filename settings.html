@@ -6,7 +6,7 @@
     <title>OurDate - Pengaturan</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link rel="stylesheet" href="./assets/css/style.css">
+    <link rel="stylesheet" href="./assets/css/style.css?v=4.0">
 </head>
 <body data-page="settings">
     <div id="odMobileHeader"></div>
@@ -18,7 +18,7 @@
             <div class="container-fluid px-0" style="max-width: 820px;">
                 <header class="mb-4">
                     <h1 class="h3 fw-bold mb-1">Pengaturan</h1>
-                    <p class="text-od-muted mb-0">Kelola lokasi GPS, tema gelap, privasi, dan notifikasi akunmu.</p>
+                    <p class="text-od-muted mb-0">Kelola tampilan, privasi, dan notifikasi akunmu.</p>
                 </header>
 
                 <!-- Appearance / Dark Mode -->
@@ -27,44 +27,9 @@
                     <div class="form-check form-switch d-flex justify-content-between align-items-center ps-0">
                         <div>
                             <label class="form-check-label fw-semibold" for="darkModeSwitch">Mode Gelap (Dark Mode)</label>
-                            <div class="small text-od-muted">Otomatis berlaku di seluruh 8 halaman OurDate</div>
+                            <div class="small text-od-muted">Otomatis berlaku di seluruh halaman OurDate</div>
                         </div>
                         <input class="form-check-input ms-0" type="checkbox" role="switch" id="darkModeSwitch" style="width: 3rem; height: 1.5rem;">
-                    </div>
-                </section>
-
-                <!-- GPS Location Management -->
-                <section class="od-card p-4 mb-3">
-                    <h2 class="h6 fw-bold mb-3"><i class="bi bi-geo-alt-fill text-od-primary me-2"></i>Lokasi &amp; GPS</h2>
-                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-                        <span class="od-geo-badge" id="settingsGeoBadge"><i class="bi bi-pin-map"></i> Manado (Default)</span>
-                        <div class="d-flex flex-wrap gap-2">
-                            <button type="button" class="btn btn-sm od-btn-primary" id="refreshGpsBtn">
-                                <i class="bi bi-crosshair me-1"></i> Perbarui GPS
-                            </button>
-                            <button type="button" class="btn btn-sm od-btn-outline" id="resetGpsBtn">
-                                <i class="bi bi-arrow-counterclockwise me-1"></i> Reset ke Default
-                            </button>
-                        </div>
-                    </div>
-                </section>
-
-                <!-- Discovery Preferences -->
-                <section class="od-card p-4 mb-3">
-                    <h2 class="h6 fw-bold mb-3"><i class="bi bi-sliders text-od-primary me-2"></i>Preferensi Pencarian</h2>
-                    <div class="mb-3">
-                        <label for="distanceSlider" class="form-label d-flex justify-content-between">
-                            <span class="fw-semibold">Jarak Maksimal</span>
-                            <span class="text-od-primary fw-bold"><span id="distanceLabel">30</span> km</span>
-                        </label>
-                        <input type="range" class="form-range" id="distanceSlider" min="5" max="100" value="30">
-                    </div>
-                    <div>
-                        <label for="prefMaxAgeSlider" class="form-label d-flex justify-content-between">
-                            <span class="fw-semibold">Usia Maksimal</span>
-                            <span class="text-od-primary fw-bold"><span id="prefMaxAgeLabel">35</span> tahun</span>
-                        </label>
-                        <input type="range" class="form-range" id="prefMaxAgeSlider" min="20" max="50" value="35">
                     </div>
                 </section>
 
@@ -95,14 +60,9 @@
                 </section>
 
                 <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center">
-                    <div class="d-flex gap-2">
-                        <button type="button" class="btn btn-outline-warning od-pill" id="resetDemoBtn">
-                            <i class="bi bi-arrow-counterclockwise me-1"></i> Reset Data Demo
-                        </button>
-                        <a href="login.html" class="btn btn-outline-danger od-pill">
-                            <i class="bi bi-box-arrow-right me-1"></i> Keluar
-                        </a>
-                    </div>
+                    <a href="login.html" class="btn btn-outline-danger od-pill">
+                        <i class="bi bi-box-arrow-right me-1"></i> Keluar
+                    </a>
                     <button type="button" class="btn od-btn-primary px-4" id="saveSettingsBtn">
                         <i class="bi bi-check2-circle me-1"></i> Simpan Pengaturan
                     </button>
@@ -112,14 +72,15 @@
     </div>
 
     <nav id="odBottomNav"></nav>
-</html>
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <script src="./assets/js/firebase-config.js"></script>
     <script src="./assets/js/data.js"></script>
-    <script src="./assets/js/geo.js"></script>
-    <script src="./assets/js/store.js"></script>
-    <script src="./assets/js/app.js"></script>
+    <script src="./assets/js/geo.js?v=4.0"></script>
+    <script src="./assets/js/store.js?v=4.0"></script>
+    <script src="./assets/js/app.js?v=4.0"></script>
 </body>
+</html>

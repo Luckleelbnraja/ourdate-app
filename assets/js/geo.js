@@ -1,5 +1,6 @@
 /**
- * OurDate v2 — Browser Geolocation & Haversine Distance Calculator
+ * OurDate v4.0 — Real Browser Geolocation & Accurate Haversine Distance
+ * Zero fake/random coordinate offsets.
  */
 window.OurDateGeo = (function () {
     const FALLBACK = {
@@ -25,24 +26,22 @@ window.OurDateGeo = (function () {
         return R * c;
     }
 
-    function getProfileCoords(profile, anchorCoords) {
-        const base = anchorCoords || FALLBACK;
-        return {
-            lat: base.lat + (Number(profile.offsetLat) || 0.02),
-            lng: base.lng + (Number(profile.offsetLng) || 0.02)
-        };
+    function hasValidCoords(obj) {
+        return !!(obj && typeof obj.lat === "number" && typeof obj.lng === "number" && !Number.isNaN(obj.lat) && !Number.isNaN(obj.lng));
     }
 
     function getProfileDistance(profile, userCoords) {
-        const anchor = userCoords || FALLBACK;
-        const target = getProfileCoords(profile, anchor);
-        const raw = haversineKm(anchor.lat, anchor.lng, target.lat, target.lng);
-        return Math.max(1, Math.round(raw));
+        if (!hasValidCoords(userCoords) || !hasValidCoords(profile)) {
+            return null;
+        }
+        const raw = haversineKm(userCoords.lat, userCoords.lng, profile.lat, profile.lng);
+        return Math.round(raw * 10) / 10;
     }
 
     function formatDistance(km) {
+        if (km === null || km === undefined || Number.isNaN(km)) return "Lokasi belum diatur";
         if (km < 1) return "< 1 km";
-        return `${km} km`;
+        return `${Math.round(km)} km`;
     }
 
     function detectLocation() {
@@ -57,11 +56,13 @@ window.OurDateGeo = (function () {
                     const coords = {
                         lat: pos.coords.latitude,
                         lng: pos.coords.longitude,
-                        label: `Lokasi Saat Ini (${pos.coords.latitude.toFixed(2)}, ${pos.coords.longitude.toFixed(2)})`,
+                        label: `GPS (${pos.coords.latitude.toFixed(3)}, ${pos.coords.longitude.toFixed(3)})`,
                         source: "gps"
                     };
                     if (window.OurDateStore) {
                         OurDateStore.setLocation(coords);
+                        const cur = OurDateStore.getSession();
+                        if (cur) OurDateStore.syncUserToFirebase(cur);
                     }
                     resolve(coords);
                 },
@@ -73,9 +74,9 @@ window.OurDateGeo = (function () {
                     resolve(coords);
                 },
                 {
-                    enableHighAccuracy: false,
-                    timeout: 4500,
-                    maximumAge: 300000
+                    enableHighAccuracy: true,
+                    timeout: 8000,
+                    maximumAge: 60000
                 }
             );
         });
@@ -84,15 +85,14 @@ window.OurDateGeo = (function () {
     function getCachedOrFallback() {
         if (window.OurDateStore) {
             const loc = OurDateStore.getState().location;
-            if (loc && typeof loc.lat === "number" && typeof loc.lng === "number") {
-                return loc;
-            }
+            if (hasValidCoords(loc)) return loc;
         }
         return Object.assign({}, FALLBACK);
     }
 
     return {
         FALLBACK,
+        hasValidCoords,
         haversineKm,
         getProfileDistance,
         formatDistance,

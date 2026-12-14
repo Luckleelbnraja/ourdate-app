@@ -1,25 +1,22 @@
-
----
-
-### 3. `SKILL.md` (Versi Final v3.1)
-```markdown
-# SKILL.md — UI/UX & Realtime Engineering Standards (v3.1)
+# SKILL.md — UI/UX & Realtime Engineering Standards (v4.0)
 
 ## 1. Visual & Navigation Standards
-- Keep OurDate's Rose Coral palette (`--od-primary: #ff4d6d`, gradient `#ff4d6d` to `#ff758f`), `16px` rounded cards, and full `[data-theme="dark"]` support across all 8 HTML files.
-- Navigation includes: `Beranda`, `Explore`, `Matches`, `Live VC` (with pulsing live badge), `Chat` (with unread + pending request counter badge), `Profil`, and `Pengaturan`.
+- Maintain OurDate's Rose Coral palette (`--od-primary: #ff4d6d`, gradient `#ff4d6d` to `#ff758f`), `16px` rounded cards, and full `[data-theme="dark"]` support across all 8 HTML files.
+- Keep desktop sidebar and mobile bottom navigation consistent (`Beranda`, `Explore`, `Matches`, `Live VC`, `Chat`, `Profil`, `Pengaturan`).
 
-## 2. Firebase Queue & Deterministic WebRTC Pairing (`vc.js`)
-- Register `.onDisconnect().remove()` on `/vc_queue/{ourdateId}` and `/presence/{ourdateId}` so closed tabs never leave ghost users in the queue.
-- Prevent self-matching (`candidate.id !== currentUser.id`) and use deterministic pairing (lexicographically smaller `ourdateId` initiates `peer.call()`, while the partner answers via `peer.on('call')`) to avoid WebRTC race conditions.
-- Safely wrap `navigator.mediaDevices.getUserMedia` in `try/catch` to handle `NotAllowedError` or `NotFoundError` with clear Indonesian user guidance.
+## 2. Real-Time Presence, Geolocation & Match Queue
+- **Zero Dummy Data:** Load all real users from Firebase `/users` and exclude the current user's own `id`.
+- **Accurate Presence:** Mark a user `Online` only when `/presence/{key}` has `status === "online"` and `Date.now() - lastSeen < 180000` (3-minute window), backed by a 60s heartbeat and `.onDisconnect().remove()`.
+- **Real Coordinates:** Calculate Haversine distance strictly from actual `(lat, lng)` saved per user; display `"Lokasi belum diatur"` if coordinates are missing.
+- **24-Hour Shuffle (`matches.html`):** Persist `passedTimestamps` per user ID and expire entries after 24 hours; never reset already-swiped/matched cards on reload—only Fisher-Yates shuffle remaining candidates.
 
-## 3. Gender + Distance Filter & In-Chat Call/VC
-- In `matches.html` and `explore.html`, filter profiles by BOTH `targetGender` (`all` | `pria` | `wanita`) and `distanceKm <= maxDistanceKm`, providing a 1-click reset button when 0 results match.
-- In `chat.html`, render `Call` (`bi-telephone-fill`) and `VC` (`bi-camera-video-fill`) buttons in the active chat header that initiate real `getUserMedia` + WebRTC audio or video calls with live timer, mute/cam/switch-camera toggles, and clean hang-up cleanup.
+## 3. Live VC & In-Chat Call/VC Standards
+- Use native `RTCPeerConnection` + Firebase RTDB signaling (`OurDateVC.createFirebaseCall`) with Metered.ca TURN relay servers.
+- Stop all active `MediaStream` tracks (`track.stop()`) when skipping, stopping, switching cameras, hanging up, closing modals, or leaving the page.
+- On mobile (`< 768px`), render full-screen `100dvh` video (`object-fit: cover`) with a swappable floating corner PiP and glassmorphism bottom controls respecting `env(safe-area-inset-bottom)`.
+- On desktop (`>= 768px`), keep split-screen layout in `vc.html` (plus native Full Screen toggle) and centered call modals in `chat.html`.
 
-## 4. Mobile Full-Screen VC & WhatsApp-Style PiP (`< 768px`)
-- Scope all full-screen VC rules inside `@media (max-width: 767.98px)` so desktop split-screen (`vc.html`) and centered call modals (`chat.html`) remain unaffected.
-- Use `100dvh` with `100vh` fallback and `env(safe-area-inset-top)` / `env(safe-area-inset-bottom)` padding so controls clear mobile notches and home bars.
-- Partner video uses `object-fit: cover` filling the entire viewport; local camera renders as a tappable floating PiP (`100px × 145px` on `vc.html`, `96px × 136px` on `chat.html`, toggleable to compact `.pip-mini`) in the top-right corner.
-- Always stop active `MediaStream` tracks (`track.stop()`) when skipping, switching cameras, hanging up, closing modals, or leaving the page.
+## 4. WhatsApp-Style Chat UX (`chat.html`)
+- Keep the search bar and `Obrolan / Permintaan Masuk` tabs sticky while only the conversation list scrolls.
+- Support mobile full-screen chat rooms (`body.chat-room-open`) with a clean header (`←`, partner info, `Call`, `VC`).
+- Message interactions use long-press / right-click (**Balas, Salin, Edit, Hapus**) and swipe-right to reply with quote preview.

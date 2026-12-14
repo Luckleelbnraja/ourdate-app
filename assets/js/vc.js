@@ -233,32 +233,78 @@ window.OurDateVC = (function () {
         const retryCamBtn = document.getElementById("vcRetryCamBtn");
         const partnerName = document.getElementById("vcPartnerName");
         const partnerMeta = document.getElementById("vcPartnerMeta");
-        const partnerGreeting = document.getElementById("vcPartnerGreeting");
+        const partnerInfoOverlay = document.getElementById("vcPartnerInfoOverlay");
+        const idleView = document.getElementById("vcIdleView");
+        const searchingView = document.getElementById("vcSearchingView");
         const myLoveBadge = document.getElementById("vcMyLoveBadge");
         const partnerLoveBadge = document.getElementById("vcPartnerLoveBadge");
         const myLoveBadgeMobile = document.getElementById("vcMyLoveBadgeMobile");
         const partnerLoveBadgeMobile = document.getElementById("vcPartnerLoveBadgeMobile");
         const enterFsBtn = document.getElementById("vcEnterFullscreenBtn");
         const exitFsBtn = document.getElementById("vcExitFullscreenBtn");
+        const desktopFsBtn = document.getElementById("vcDesktopFsBtn");
+        const stageWrapper = document.getElementById("vcStageWrapper");
         const localPipPane = document.getElementById("vcLocalPipPane");
+        const partnerPane = document.getElementById("vcPartnerPane");
         const mutualOverlay = document.getElementById("vcMutualOverlay");
         const mutualPartnerName = document.getElementById("vcMutualPartnerName");
         const mutualChatLink = document.getElementById("vcMutualChatLink");
-        const btnStart = document.getElementById("vcBtnStartQueue");
-        const btnNext = document.getElementById("vcBtnNext");
+        const btnStartSkip = document.getElementById("vcBtnStartSkip");
+        const btnStop = document.getElementById("vcBtnStop");
         const btnMic = document.getElementById("vcBtnMic");
         const btnCam = document.getElementById("vcBtnCam");
         const btnSwitch = document.getElementById("vcBtnSwitch");
         const btnLove = document.getElementById("vcBtnLove");
         const btnContinue = document.getElementById("vcMutualContinue");
         const peerStatus = document.getElementById("vcPeerStatus");
+        const statusPill = document.getElementById("vcStatusPill");
+        const genderPillsDesktop = document.getElementById("vcGenderPills");
+        const genderPillsMobile = document.getElementById("vcGenderPillsMobile");
 
         const user = OurDateStore.getSession();
         const db = OurDateStore.getDb();
+        let targetGender = "all";
+        let isSearching = false;
 
-        if (peerStatus) {
-            peerStatus.textContent = db ? `Siap (${user.username})` : "Offline";
+        function syncVcGenderPills() {
+            [genderPillsDesktop, genderPillsMobile].forEach((wrap) => {
+                if (!wrap) return;
+                wrap.querySelectorAll(".od-gender-pill").forEach((btn) => {
+                    btn.classList.toggle("active", btn.dataset.gender === targetGender);
+                });
+            });
         }
+
+        [genderPillsDesktop, genderPillsMobile].forEach((wrap) => {
+            if (!wrap) return;
+            wrap.querySelectorAll(".od-gender-pill").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    targetGender = btn.dataset.gender;
+                    syncVcGenderPills();
+                });
+            });
+        });
+
+        function updateActionButtons() {
+            const active = isSearching || !!currentPartner;
+            if (btnStartSkip) {
+                btnStartSkip.innerHTML = active
+                    ? '<i class="bi bi-skip-forward-fill"></i> Skip'
+                    : '<i class="bi bi-broadcast"></i> Mulai Cari Partner';
+            }
+            if (btnStop) {
+                btnStop.classList.toggle("d-none", !active);
+                btnStop.classList.toggle("d-inline-flex", active);
+            }
+        }
+
+        function setStatusText(txt) {
+            if (!peerStatus) return;
+            peerStatus.textContent = txt || "";
+            if (statusPill) statusPill.classList.toggle("d-none", !txt);
+        }
+
+        if (peerStatus) setStatusText("");
 
         function updateLoveBadges() {
             myLoveBadge.className = `vc-love-pill ${myLove ? "active" : ""}`;
@@ -287,29 +333,68 @@ window.OurDateVC = (function () {
             }
         }
 
+        function toggleMobileSwap() {
+            if (window.innerWidth < 768) {
+                document.body.classList.toggle("vc-swapped");
+            }
+        }
+
         if (enterFsBtn) enterFsBtn.addEventListener("click", () => setMobileFullscreen(true));
-        if (exitFsBtn) exitFsBtn.addEventListener("click", () => setMobileFullscreen(false));
+        if (exitFsBtn) exitFsBtn.addEventListener("click", () => {
+            document.body.classList.remove("vc-swapped");
+            setMobileFullscreen(false);
+        });
         if (localPipPane) {
-            localPipPane.addEventListener("click", () => {
-                if (window.innerWidth < 768) localPipPane.classList.toggle("pip-mini");
+            localPipPane.addEventListener("click", toggleMobileSwap);
+        }
+        if (partnerPane) {
+            partnerPane.addEventListener("click", () => {
+                if (window.innerWidth < 768 && document.body.classList.contains("vc-swapped")) {
+                    document.body.classList.remove("vc-swapped");
+                }
+            });
+        }
+        if (desktopFsBtn && stageWrapper) {
+            desktopFsBtn.addEventListener("click", () => {
+                if (document.fullscreenElement) {
+                    document.exitFullscreen().catch(() => {});
+                } else if (stageWrapper.requestFullscreen) {
+                    stageWrapper.requestFullscreen().catch(() => {});
+                }
             });
         }
 
-        function setWaitingUI(statusMsg, subMsg) {
+        function setIdleUI() {
             currentPartner = null;
+            isSearching = false;
             myLove = false;
             partnerLove = false;
             mutualOverlay.classList.remove("show");
-            partnerImg.src = "./assets/images/date-logo.png";
-            partnerImg.classList.remove("d-none");
-            if (partnerVideo) {
-                partnerVideo.srcObject = null;
-                partnerVideo.classList.add("d-none");
-            }
-            partnerName.textContent = statusMsg || "Menunggu Partner Asli...";
-            partnerMeta.textContent = subMsg || "Belum ada user lain di antrean /vc_queue";
-            partnerGreeting.textContent = "Klik \"Mulai Cari Partner\" untuk masuk ke antrean Live VC global.";
+            document.body.classList.remove("vc-swapped");
+            if (idleView) idleView.classList.remove("d-none");
+            if (searchingView) searchingView.classList.add("d-none");
+            if (partnerInfoOverlay) partnerInfoOverlay.classList.add("d-none");
+            partnerImg.classList.add("d-none");
+            if (partnerVideo) { partnerVideo.srcObject = null; partnerVideo.classList.add("d-none"); }
+            setStatusText("");
             updateLoveBadges();
+            updateActionButtons();
+        }
+
+        function setSearchingUI() {
+            currentPartner = null;
+            isSearching = true;
+            myLove = false;
+            partnerLove = false;
+            mutualOverlay.classList.remove("show");
+            if (idleView) idleView.classList.add("d-none");
+            if (searchingView) searchingView.classList.remove("d-none");
+            if (partnerInfoOverlay) partnerInfoOverlay.classList.add("d-none");
+            partnerImg.classList.add("d-none");
+            if (partnerVideo) { partnerVideo.srcObject = null; partnerVideo.classList.add("d-none"); }
+            setStatusText("");
+            updateLoveBadges();
+            updateActionButtons();
         }
 
         function cleanupRoomAndQueue() {
@@ -356,6 +441,8 @@ window.OurDateVC = (function () {
 
         function attachRemoteStream(remoteStream) {
             if (!partnerVideo || !remoteStream) return;
+            if (idleView) idleView.classList.add("d-none");
+            if (searchingView) searchingView.classList.add("d-none");
             partnerVideo.srcObject = remoteStream;
             partnerVideo.muted = false;
             partnerVideo.volume = 1;
@@ -365,7 +452,7 @@ window.OurDateVC = (function () {
             const p = partnerVideo.play();
             if (p && typeof p.catch === "function") {
                 p.catch(() => {
-                    if (window.OurDateApp) OurDateApp.showToast("Ketuk video partner untuk memutar suara.", "warning");
+                    if (window.OurDateApp) OurDateApp.showToast("Ketuk layar video untuk memutar suara.", "warning");
                 });
             }
         }
@@ -385,9 +472,14 @@ window.OurDateVC = (function () {
 
         async function enterMatchedRoom(roomId, partnerObj, isCaller) {
             activeRoomId = roomId;
+            isSearching = false;
             myLove = false;
             partnerLove = false;
             mutualOverlay.classList.remove("show");
+            if (idleView) idleView.classList.add("d-none");
+            if (searchingView) searchingView.classList.add("d-none");
+            if (partnerInfoOverlay) partnerInfoOverlay.classList.remove("d-none");
+
             currentPartner = {
                 id: partnerObj.id,
                 ourDateId: partnerObj.id,
@@ -399,11 +491,11 @@ window.OurDateVC = (function () {
             };
 
             partnerImg.src = currentPartner.photo;
+            partnerImg.classList.remove("d-none");
             partnerName.textContent = currentPartner.age ? `${currentPartner.name}, ${currentPartner.age}` : currentPartner.name;
-            partnerMeta.textContent = `${currentPartner.username} · Menyambungkan video & suara...`;
-            partnerGreeting.textContent = "Tekan Love ❤️ bersama untuk membuka Chat otomatis.";
-            if (peerStatus) peerStatus.textContent = `Menyambung: ${currentPartner.username}`;
+            partnerMeta.textContent = currentPartner.username;
             updateLoveBadges();
+            updateActionButtons();
             subscribeRoomLikes(roomId);
 
             if (cameraReadyPromise) await cameraReadyPromise;
@@ -416,13 +508,24 @@ window.OurDateVC = (function () {
                 isCaller,
                 onRemoteStream: (stream) => {
                     attachRemoteStream(stream);
-                    partnerMeta.textContent = `${currentPartner.username} · Video & Suara Live`;
+                    partnerMeta.textContent = currentPartner.username;
                 },
                 onState: (txt) => {
-                    if (peerStatus) peerStatus.textContent = txt;
-                    partnerMeta.textContent = `${currentPartner.username} · ${txt}`;
+                    if (txt.includes("Terhubung Live")) setStatusText("Live");
+                    else if (txt.includes("gagal")) setStatusText(txt);
                 }
             });
+        }
+
+        function isGenderCompatible(candidate) {
+            if (!candidate) return false;
+            const myTarget = targetGender;
+            const theirTarget = candidate.targetGender || "all";
+            const myGender = user.gender || "pria";
+            const theirGender = candidate.gender || "pria";
+            const iLikeThem = myTarget === "all" || theirGender === myTarget;
+            const theyLikeMe = theirTarget === "all" || myGender === theirTarget;
+            return iLikeThem && theyLikeMe;
         }
 
         function startFirebaseQueueSearch() {
@@ -430,18 +533,19 @@ window.OurDateVC = (function () {
             setMobileFullscreen(true);
 
             if (!db) {
-                if (peerStatus) peerStatus.textContent = "Offline";
-                setWaitingUI("Firebase Tidak Terhubung", "Periksa koneksi internet untuk masuk ke antrean Live VC.");
+                setIdleUI();
+                if (window.OurDateApp) OurDateApp.showToast("Tidak terhubung ke server.", "warning");
                 return;
             }
 
-            if (peerStatus) peerStatus.textContent = "Mencari partner...";
-            setWaitingUI("Mencari Partner...", "Memeriksa antrean global Firebase /vc_queue");
+            setSearchingUI();
 
             const myEntry = {
                 id: user.id,
                 username: user.username,
                 name: user.name,
+                gender: user.gender || "pria",
+                targetGender,
                 age: user.age,
                 city: user.city,
                 photo: (user.avatar && user.avatar.length < 200000) ? user.avatar : "./assets/images/date-logo.png",
@@ -450,7 +554,8 @@ window.OurDateVC = (function () {
 
             db.ref("vc_queue").once("value").then((snap) => {
                 const waiting = snap.val() || {};
-                const others = Object.values(waiting).filter((u) => u && u.id && u.id !== user.id);
+                const others = Object.values(waiting)
+                    .filter((u) => u && u.id && u.id !== user.id && isGenderCompatible(u));
 
                 if (others.length > 0) {
                     const target = others.sort((a, b) => (a.ts || 0) - (b.ts || 0))[0];
@@ -464,14 +569,10 @@ window.OurDateVC = (function () {
                         createdAt: Date.now()
                     }).catch(() => {});
                     enterMatchedRoom(roomId, target, true);
-                    if (window.OurDateApp) OurDateApp.showToast(`Terhubung dengan ${target.name}!`, "success");
                 } else {
                     const myRef = db.ref(`vc_queue/${user.id}`);
                     myRef.set(myEntry).catch(() => {});
                     try { myRef.onDisconnect().remove(); } catch (e) {}
-
-                    if (peerStatus) peerStatus.textContent = `Di antrean (${user.username})`;
-                    setWaitingUI("Menunggu Partner Asli...", "Buka vc.html di perangkat/tab lain dengan akun berbeda lalu klik Mulai Cari Partner.");
 
                     queueListenerRef = db.ref("vc_rooms").orderByChild("createdAt").startAt(Date.now() - 5000);
                     queueListenerRef.on("child_added", (roomSnap) => {
@@ -482,11 +583,10 @@ window.OurDateVC = (function () {
                         if (queueListenerRef) { queueListenerRef.off(); queueListenerRef = null; }
                         db.ref(`vc_queue/${user.id}`).remove().catch(() => {});
                         enterMatchedRoom(room.roomId, room.users[partnerId], false);
-                        if (window.OurDateApp) OurDateApp.showToast(`Partner ditemukan: ${room.users[partnerId].name}!`, "success");
                     });
                 }
             }).catch(() => {
-                setWaitingUI("Gagal Membaca Antrean", "Coba ulangi beberapa saat lagi.");
+                setIdleUI();
             });
         }
 
@@ -553,13 +653,14 @@ window.OurDateVC = (function () {
         }
 
         if (retryCamBtn) retryCamBtn.addEventListener("click", startCamera);
-        if (btnStart) btnStart.addEventListener("click", startFirebaseQueueSearch);
+        if (btnStartSkip) btnStartSkip.addEventListener("click", startFirebaseQueueSearch);
+        if (btnStop) btnStop.addEventListener("click", () => {
+            cleanupRoomAndQueue();
+            setIdleUI();
+        });
 
         btnLove.addEventListener("click", () => {
-            if (!currentPartner) {
-                if (window.OurDateApp) OurDateApp.showToast("Belum ada partner terhubung. Klik Mulai Cari Partner dulu.", "warning");
-                return;
-            }
+            if (!currentPartner) return;
             if (myLove) return;
             myLove = true;
             updateLoveBadges();
@@ -569,10 +670,9 @@ window.OurDateVC = (function () {
             }
         });
 
-        btnNext.addEventListener("click", startFirebaseQueueSearch);
         btnContinue.addEventListener("click", startFirebaseQueueSearch);
 
-        setWaitingUI();
+        setIdleUI();
         setMobileFullscreen(true);
         startCamera();
 

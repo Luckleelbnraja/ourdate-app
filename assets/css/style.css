@@ -2097,26 +2097,63 @@ body[data-page="chat"] .od-chat-messages {
         height: 100%;
     }
 
-    /* Full-screen room view: partner header + input bar stay 100% visible above browser toolbar */
+    /* Room view on mobile: normal page scroll so input bar is never trapped behind browser toolbar */
+    html:has(body[data-page="chat"].chat-room-open) {
+        height: auto !important;
+        overflow-y: auto !important;
+    }
+
+    body[data-page="chat"].chat-room-open {
+        position: static !important;
+        height: auto !important;
+        min-height: 100vh !important;
+        overflow-y: auto !important;
+    }
+
+    body[data-page="chat"].chat-room-open .od-shell {
+        height: auto !important;
+        overflow: visible !important;
+    }
+
     body[data-page="chat"].chat-room-open .od-main {
         padding: 0 !important;
         margin: 0 !important;
-        flex: 1 1 0;
-        min-height: 0;
-        height: 100% !important;
+        flex: none !important;
+        height: auto !important;
+        min-height: 100vh !important;
+        overflow: visible !important;
+    }
+
+    body[data-page="chat"].chat-room-open .od-main > .container-fluid,
+    body[data-page="chat"].chat-room-open .od-chat-layout,
+    body[data-page="chat"].chat-room-open .od-chat-layout > .col-lg-8 {
+        height: auto !important;
+        overflow: visible !important;
     }
 
     body[data-page="chat"].chat-room-open .od-chat-panel {
-        flex: 1 1 0;
-        height: 100% !important;
-        min-height: 0;
+        height: auto !important;
+        min-height: 100vh !important;
+        overflow: visible !important;
         border-radius: 0 !important;
         border: none !important;
         box-shadow: none !important;
     }
 
+    body[data-page="chat"].chat-room-open .od-chat-panel > .border-bottom {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background-color: var(--od-surface);
+    }
+
+    body[data-page="chat"].chat-room-open .od-chat-messages {
+        flex: 1 0 auto !important;
+        overflow-y: visible !important;
+    }
+
     body[data-page="chat"].chat-room-open .od-chat-panel > .border-top {
-        padding-bottom: calc(0.65rem + env(safe-area-inset-bottom)) !important;
+        padding-bottom: calc(1rem + env(safe-area-inset-bottom)) !important;
         background-color: var(--od-surface);
         position: relative;
         z-index: 10;

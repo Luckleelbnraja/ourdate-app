@@ -215,6 +215,115 @@ window.OurDateVC = (function () {
         return "Kamera tidak tersedia.";
     }
 
+    function setVideoMirror(videoEl, mirrored) {
+        if (!videoEl) return;
+        videoEl.classList.toggle("od-mirror", !!mirrored);
+        videoEl.classList.toggle("od-no-mirror", !mirrored);
+    }
+
+    /**
+     * Makes a floating PiP element draggable with Pointer Events & snap-to-corner.
+     * Distinguishes drag (> 8px) from tap (<= 8px).
+     */
+    function makeDraggablePip(el, options) {
+        if (!el) return { reset: () => {} };
+        const opts = options || {};
+        const DRAG_THRESHOLD = 8;
+        const margin = opts.margin || 12;
+
+        el.classList.add("od-pip-draggable");
+
+        let dragging = false;
+        let moved = false;
+        let startX = 0;
+        let startY = 0;
+        let originLeft = 0;
+        let originTop = 0;
+        let pointerId = null;
+
+        function getBounds() {
+            const w = el.offsetWidth || 100;
+            const h = el.offsetHeight || 140;
+            const topInset = typeof opts.topInset === "number" ? opts.topInset : 64;
+            const bottomInset = typeof opts.bottomInset === "number" ? opts.bottomInset : 112;
+            const minX = margin;
+            const maxX = Math.max(minX, window.innerWidth - w - margin);
+            const minY = topInset;
+            const maxY = Math.max(minY, window.innerHeight - h - bottomInset);
+            return { minX, maxX, minY, maxY, w, h };
+        }
+
+        function reset() {
+            el.classList.remove("od-pip-snap");
+            el.style.left = "";
+            el.style.top = "";
+            el.style.right = "";
+            el.style.bottom = "";
+        }
+
+        el.addEventListener("pointerdown", (e) => {
+            if (opts.isEnabled && !opts.isEnabled()) return;
+            pointerId = e.pointerId;
+            dragging = true;
+            moved = false;
+            startX = e.clientX;
+            startY = e.clientY;
+            const rect = el.getBoundingClientRect();
+            originLeft = rect.left;
+            originTop = rect.top;
+            el.classList.remove("od-pip-snap");
+            try { el.setPointerCapture(pointerId); } catch (er) {}
+        });
+
+        el.addEventListener("pointermove", (e) => {
+            if (!dragging || e.pointerId !== pointerId) return;
+            const dx = e.clientX - startX;
+            const dy = e.clientY - startY;
+            if (!moved && Math.hypot(dx, dy) > DRAG_THRESHOLD) {
+                moved = true;
+            }
+            if (!moved) return;
+            const b = getBounds();
+            const nextLeft = Math.min(b.maxX, Math.max(b.minX, originLeft + dx));
+            const nextTop = Math.min(b.maxY, Math.max(b.minY, originTop + dy));
+            el.style.right = "auto";
+            el.style.bottom = "auto";
+            el.style.left = `${nextLeft}px`;
+            el.style.top = `${nextTop}px`;
+        });
+
+        function finishPointer(e) {
+            if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
+            dragging = false;
+            try { if (pointerId !== null) el.releasePointerCapture(pointerId); } catch (er) {}
+            pointerId = null;
+
+            if (!moved) {
+                if (typeof opts.onTap === "function") opts.onTap();
+                return;
+            }
+
+            // Snap to nearest corner
+            const rect = el.getBoundingClientRect();
+            const b = getBounds();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+            const snapLeft = centerX < window.innerWidth / 2 ? b.minX : b.maxX;
+            const snapTop = centerY < window.innerHeight / 2 ? b.minY : b.maxY;
+
+            el.classList.add("od-pip-snap");
+            el.style.right = "auto";
+            el.style.bottom = "auto";
+            el.style.left = `${snapLeft}px`;
+            el.style.top = `${snapTop}px`;
+        }
+
+        el.addEventListener("pointerup", finishPointer);
+        el.addEventListener("pointercancel", finishPointer);
+
+        return { reset };
+    }
+
     function stopStream() {
         if (localStream) {
             localStream.getTracks().forEach((t) => t.stop());
@@ -333,27 +442,44 @@ window.OurDateVC = (function () {
             }
         }
 
+        let localPipDrag = null;
+        let partnerPipDrag = null;
+
+        function ensureVideosPlaying() {
+            if (localVideo && localVideo.srcObject) localVideo.play().catch(() => {});
+            if (partnerVideo && partnerVideo.srcObject) partnerVideo.play().catch(() => {});
+        }
+
         function toggleMobileSwap() {
             if (window.innerWidth < 768) {
                 document.body.classList.toggle("vc-swapped");
+                if (localPipDrag) localPipDrag.reset();
+                if (partnerPipDrag) partnerPipDrag.reset();
+                setTimeout(ensureVideosPlaying, 50);
             }
         }
 
         if (enterFsBtn) enterFsBtn.addEventListener("click", () => setMobileFullscreen(true));
         if (exitFsBtn) exitFsBtn.addEventListener("click", () => {
             document.body.classList.remove("vc-swapped");
+            if (localPipDrag) localPipDrag.reset();
+            if (partnerPipDrag) partnerPipDrag.reset();
             setMobileFullscreen(false);
         });
-        if (localPipPane) {
-            localPipPane.addEventListener("click", toggleMobileSwap);
-        }
-        if (partnerPane) {
-            partnerPane.addEventListener("click", () => {
-                if (window.innerWidth < 768 && document.body.classList.contains("vc-swapped")) {
-                    document.body.classList.remove("vc-swapped");
-                }
-            });
-        }
+
+        localPipDrag = makeDraggablePip(localPipPane, {
+            isEnabled: () => window.innerWidth < 768 && document.body.classList.contains("vc-fullscreen-active") && !document.body.classList.contains("vc-swapped"),
+            onTap: toggleMobileSwap,
+            topInset: 64,
+            bottomInset: 112
+        });
+
+        partnerPipDrag = makeDraggablePip(partnerPane, {
+            isEnabled: () => window.innerWidth < 768 && document.body.classList.contains("vc-fullscreen-active") && document.body.classList.contains("vc-swapped"),
+            onTap: toggleMobileSwap,
+            topInset: 64,
+            bottomInset: 112
+        });
         if (desktopFsBtn && stageWrapper) {
             desktopFsBtn.addEventListener("click", () => {
                 if (document.fullscreenElement) {
@@ -447,6 +573,8 @@ window.OurDateVC = (function () {
             partnerVideo.muted = false;
             partnerVideo.volume = 1;
             partnerVideo.setAttribute("playsinline", "true");
+            // Remote video is NEVER mirrored
+            setVideoMirror(partnerVideo, false);
             partnerVideo.classList.remove("d-none");
             partnerImg.classList.add("d-none");
             const p = partnerVideo.play();
@@ -610,6 +738,8 @@ window.OurDateVC = (function () {
                     localVideo.srcObject = localStream;
                     localVideo.muted = true;
                     localVideo.setAttribute("playsinline", "true");
+                    // Mirror ONLY for front (user) camera; back (environment) camera is natural
+                    setVideoMirror(localVideo, facingMode === "user");
                     localVideo.play().catch(() => {});
                     localVideo.classList.toggle("d-none", !camEnabled);
                     localFallback.classList.toggle("d-none", camEnabled);
@@ -685,6 +815,8 @@ window.OurDateVC = (function () {
     return {
         PEER_OPTIONS,
         createFirebaseCall,
+        setVideoMirror,
+        makeDraggablePip,
         initPage,
         describeMediaError,
         stopStream

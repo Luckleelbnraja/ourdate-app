@@ -21,7 +21,8 @@
    - Gender filter pills (`Semua`, `Wanita`, `Pria`) matched symmetrically in Firebase `/vc_queue`.
    - **Mulai Cari Partner → Skip** toggle + separate **Stop** button.
    - **Clean Minimal States:** OurDate icon when idle, clean loading spinner when searching (no verbose technical copy).
-   - **Mobile Full-Screen (`100dvh`) + Swappable PiP:** Tap the corner PiP to swap your camera and partner video positions.
+   - **Mobile Full-Screen (`100dvh`) + Draggable Swappable PiP:** Corner PiP can be dragged freely (Pointer Events, snap-to-corner on release) and tapped (`<= 8px` move) to swap local and partner video positions.
+   - **Camera Mirror Orientation:** Mirror (`scaleX(-1)`) applies strictly to the front (`user`) camera `<video>` element; back (`environment`) camera and all remote partner videos always render un-mirrored (`transform: none`), preserved across swaps.
    - **Desktop Full Screen:** Native Fullscreen API toggle button.
    - **Mutual Love ❤️:** Synced via `/vc_rooms/{roomId}/likes`, auto-unlocking `chat.html`.
 

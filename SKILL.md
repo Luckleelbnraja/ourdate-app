@@ -17,6 +17,8 @@
 - On desktop (`>= 768px`), keep split-screen layout in `vc.html` (plus native Full Screen toggle) and centered call modals in `chat.html`.
 
 ## 4. WhatsApp-Style Chat UX (`chat.html`)
-- Keep the search bar and `Obrolan / Permintaan Masuk` tabs sticky while only the conversation list scrolls.
+- Apply `.od-mirror` (`scaleX(-1)`) strictly to the front (`user`) camera `<video>` element; apply `.od-no-mirror` (`transform: none`) to back (`environment`) camera and all remote partner videos so orientation stays accurate during swaps.
+- Floating PiP uses `OurDateVC.makeDraggablePip()` (Pointer Events, `touch-action: none`, `> 8px` drag threshold with viewport bounds and snap-to-corner release) so dragging never triggers an accidental swap tap.
+- In `chat.html`, keep the search bar and `Obrolan / Permintaan Masuk` tabs stationary above an independently scrollable `.od-chat-list-scroll` (`flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;`).
 - Support mobile full-screen chat rooms (`body.chat-room-open`) with a clean header (`←`, partner info, `Call`, `VC`).
 - Message interactions use long-press / right-click (**Balas, Salin, Edit, Hapus**) and swipe-right to reply with quote preview.

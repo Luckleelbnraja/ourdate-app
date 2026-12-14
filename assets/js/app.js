@@ -1176,6 +1176,9 @@ window.OurDateApp = (function () {
                         callLocalVideo.srcObject = callStream;
                         callLocalVideo.muted = true;
                         callLocalVideo.setAttribute("playsinline", "true");
+                        if (window.OurDateVC && OurDateVC.setVideoMirror) {
+                            OurDateVC.setVideoMirror(callLocalVideo, callFacingMode === "user");
+                        }
                         callLocalVideo.play().catch(() => {});
                         callLocalVideo.classList.remove("d-none");
                     }
@@ -1196,6 +1199,9 @@ window.OurDateApp = (function () {
                     callRemoteVideo.muted = false;
                     callRemoteVideo.volume = 1;
                     callRemoteVideo.setAttribute("playsinline", "true");
+                    if (window.OurDateVC && OurDateVC.setVideoMirror) {
+                        OurDateVC.setVideoMirror(callRemoteVideo, false);
+                    }
                     callRemoteVideo.classList.remove("d-none");
                     callAudioView.classList.add("d-none");
                     callRemoteVideo.play().catch(() => {});
@@ -1316,6 +1322,9 @@ window.OurDateApp = (function () {
                     newTrack.enabled = callCamOn;
                     callStream.addTrack(newTrack);
                     callLocalVideo.srcObject = callStream;
+                    if (window.OurDateVC && OurDateVC.setVideoMirror) {
+                        OurDateVC.setVideoMirror(callLocalVideo, callFacingMode === "user");
+                    }
                     callLocalVideo.play().catch(() => {});
                     if (activeMediaCall && activeMediaCall.pc) {
                         const sender = activeMediaCall.pc.getSenders().find((s) => s.track && s.track.kind === "video");
@@ -1326,7 +1335,14 @@ window.OurDateApp = (function () {
                 }
             });
         }
-        if (callLocalVideo) {
+        if (callLocalVideo && window.OurDateVC && OurDateVC.makeDraggablePip) {
+            OurDateVC.makeDraggablePip(callLocalVideo, {
+                isEnabled: () => window.innerWidth < 768 && !callLocalVideo.classList.contains("d-none"),
+                onTap: () => callLocalVideo.classList.toggle("pip-mini"),
+                topInset: 72,
+                bottomInset: 108
+            });
+        } else if (callLocalVideo) {
             callLocalVideo.addEventListener("click", () => {
                 if (window.innerWidth < 768) callLocalVideo.classList.toggle("pip-mini");
             });

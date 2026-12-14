@@ -2008,13 +2008,11 @@ html:has(body[data-page="chat"]) {
 
 body[data-page="chat"] {
     position: fixed;
-    top: 0;
+    top: var(--od-chat-top, 0px);
     left: 0;
     right: 0;
-    bottom: 0;
     width: 100%;
-    height: 100%;
-    height: 100dvh;
+    height: var(--od-chat-vh, 100dvh);
     overflow: hidden;
     display: flex;
     flex-direction: column;

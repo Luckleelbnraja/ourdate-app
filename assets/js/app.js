@@ -1019,9 +1019,31 @@ window.OurDateApp = (function () {
             if (old) old.remove();
         }
 
+        function syncChatViewportHeight() {
+            const vv = window.visualViewport;
+            const h = vv ? vv.height : window.innerHeight;
+            const top = vv ? vv.offsetTop : 0;
+            document.documentElement.style.setProperty("--od-chat-vh", `${Math.round(h)}px`);
+            document.documentElement.style.setProperty("--od-chat-top", `${Math.round(top)}px`);
+            if (msgBox && document.body.classList.contains("chat-room-open")) {
+                msgBox.scrollTop = msgBox.scrollHeight;
+            }
+        }
+
+        syncChatViewportHeight();
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener("resize", syncChatViewportHeight);
+            window.visualViewport.addEventListener("scroll", syncChatViewportHeight);
+        }
+        window.addEventListener("resize", syncChatViewportHeight);
+        if (chatInput) {
+            chatInput.addEventListener("focus", () => setTimeout(syncChatViewportHeight, 120));
+        }
+
         function openMobileChatRoom() {
             if (window.innerWidth < 992) {
                 document.body.classList.add("chat-room-open");
+                syncChatViewportHeight();
             }
         }
 
